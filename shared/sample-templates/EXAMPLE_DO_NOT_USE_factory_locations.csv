@@ -1,0 +1,3 @@
+FactoryCode,Code,Name,LocationType,ZoneName,Latitude,Longitude,LocalX,LocalY,IsPickupAllowed,IsDropAllowed,IsActive
+EXAMPLE_PLANT_ALPHA,EX_DOCK_01,Example Receiving Dock 01,Dock,Zone A,0.0005,0.0005,50,50,true,true,true
+EXAMPLE_PLANT_ALPHA,EX_BAY_02,Example Assembly Bay 02,AssemblyLine,Zone B,0.0018,0.0012,130,200,true,true,true

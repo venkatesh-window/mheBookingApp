@@ -1,0 +1,10 @@
+FactoryCode,EdgeCode,StartNodeCode,EndNodeCode,DistanceMeters,RoadType,IsOneWay,RoadStatus,IsRestrictedZone,AllowedMheTypeCodesCsv,MaxWeightKg,MaxHeightMeters,MaxWidthMeters,SpeedLimitMps
+PILOT_PLANT_UAT,PE_GATE_DOCK,PN_GATE,PN_DOCK_A,55.6,DockApron,false,Open,false,,8000,6.0,4.0,3.0
+PILOT_PLANT_UAT,PE_DOCK_J1,PN_DOCK_A,PN_J1,55.6,MainAisle,false,Open,false,,8000,6.0,4.0,4.5
+PILOT_PLANT_UAT,PE_J1_J2,PN_J1,PN_J2,55.6,MainAisle,false,Open,false,,8000,6.0,4.0,4.5
+PILOT_PLANT_UAT,PE_J2_B1_ONEWAY,PN_J2,PN_BAY_B1,146.7,CrossAisle,true,Open,false,,6000,5.0,3.5,3.8
+PILOT_PLANT_UAT,PE_B1_J1_RETURN,PN_BAY_B1,PN_J1,156.9,CrossAisle,true,Open,false,,6000,5.0,3.5,3.8
+PILOT_PLANT_UAT,PE_J2_LOOP,PN_J2,PN_LOOP_E,96.0,MainAisle,false,Open,false,,6000,5.0,3.5,4.2
+PILOT_PLANT_UAT,PE_LOOP_STGC,PN_LOOP_E,PN_STG_C,62.8,DockApron,false,Open,false,,6000,5.0,3.5,3.2
+PILOT_PLANT_UAT,PE_RESTRICTED_CRANE,PN_BAY_B1,PN_CRANE_HAZARD,55.6,RestrictedCorridor,false,Open,true,,4000,3.5,2.8,2.0
+PILOT_PLANT_UAT,PE_CLOSED_MAINT,PN_CRANE_HAZARD,PN_STG_C,112.4,MainAisle,false,Closed,false,,6000,5.0,3.5,3.0

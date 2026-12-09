@@ -1,0 +1,15 @@
+[
+  {
+    "code": "PILOT_PLANT_UAT",
+    "name": "PILOT SYNTHETIC UAT PLANT - NON-PRODUCTION TESTBED",
+    "timezone": "UTC",
+    "centerLatitude": 28.5010,
+    "centerLongitude": 77.2010,
+    "geofenceRadiusMeters": 2000,
+    "initialRadiusMeters": 100,
+    "radiusIncrementMeters": 100,
+    "expansionIntervalSeconds": 13,
+    "maxRadiusMeters": 1200,
+    "requireEmployeeDeliveryConfirmation": false
+  }
+]

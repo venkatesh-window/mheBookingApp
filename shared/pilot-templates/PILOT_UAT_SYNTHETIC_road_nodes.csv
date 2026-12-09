@@ -1,0 +1,9 @@
+FactoryCode,NodeCode,Name,NodeType,Latitude,Longitude,LocalX,LocalY,IsRestrictedZone,IsActive
+PILOT_PLANT_UAT,PN_GATE,West Gate Yard Entry,Intersection,28.5000,77.2000,,,false,true
+PILOT_PLANT_UAT,PN_DOCK_A,Receiving Dock A Entry,StationEntry,28.5005,77.2000,,,false,true
+PILOT_PLANT_UAT,PN_J1,Main Aisle North Junction,Junction,28.5010,77.2000,,,false,true
+PILOT_PLANT_UAT,PN_J2,Center Spine Crossing,Junction,28.5015,77.2000,,,false,true
+PILOT_PLANT_UAT,PN_BAY_B1,Assembly Line B1 Entry,StationEntry,28.5015,77.2015,,,false,true
+PILOT_PLANT_UAT,PN_CRANE_HAZARD,Restricted Overhead Crane Corridor,Checkpoint,28.5020,77.2015,,,true,true
+PILOT_PLANT_UAT,PN_STG_C,Heavy Welding Bay C Entry,StationEntry,28.5025,77.2005,,,false,true
+PILOT_PLANT_UAT,PN_LOOP_E,East Bypass Loop,Junction,28.5020,77.2008,,,false,true

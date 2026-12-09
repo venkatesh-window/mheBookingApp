@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgis/postgis:17-3.5-alpine
+    container_name: mhe-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mhe_booking}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-mhe_booking}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: mhe-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: ../infrastructure/Dockerfile.backend
+    container_name: mhe-backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-mhe_booking};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ContextAuth__SigningKey: ${MHE_CONTEXT_SIGNING_KEY:?Set MHE_CONTEXT_SIGNING_KEY (min 32 chars)}
+      ContextAuth__AdminBootstrapKey: ${MHE_ADMIN_BOOTSTRAP_KEY:?Set MHE_ADMIN_BOOTSTRAP_KEY (min 16 chars)}
+      Otp__Pepper: ${MHE_OTP_PEPPER:?Set MHE_OTP_PEPPER (min 16 chars)}
+      Redis__Enabled: "${MHE_REDIS_ENABLED:-true}"
+      Redis__ConnectionString: ${MHE_REDIS_CONNECTION:-redis:6379}
+      Swagger__Enabled: "${MHE_SWAGGER_ENABLED:-false}"
+      Cors__AllowedOrigins__0: ${MHE_USER_PORTAL_ORIGIN:-https://mhe.plant.local}
+      Cors__AllowedOrigins__1: ${MHE_DRIVER_PORTAL_ORIGIN:-https://mhe-driver.plant.local}
+      Cors__AllowedOrigins__2: ${MHE_ADMIN_PORTAL_ORIGIN:-https://mhe-admin.plant.local}
+      EnterpriseAuth__Enabled: "${MHE_OIDC_ENABLED:-false}"
+      EnterpriseAuth__AllowHs256TestKey: "false"
+    ports:
+      - "127.0.0.1:5100:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:

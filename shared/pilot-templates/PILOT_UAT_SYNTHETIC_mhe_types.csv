@@ -1,0 +1,3 @@
+FactoryCode,Code,Name,Description,MinCapacityKg,MaxCapacityKg,DefaultSpeedMps,IconKey,SpecsJson,IsActive
+PILOT_PLANT_UAT,PILOT_FL_3T,Synthetic Pilot Forklift 3T,Representative UAT electric counterbalance forklift,500,3000,3.5,forklift,{},true
+PILOT_PLANT_UAT,PILOT_TUG_5T,Synthetic Pilot Tow Tractor 5T,Representative UAT industrial tow tug,1000,5000,4.0,tractor,{},true

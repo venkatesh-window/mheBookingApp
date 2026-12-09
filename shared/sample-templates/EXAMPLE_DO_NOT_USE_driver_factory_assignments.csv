@@ -1,0 +1,3 @@
+DriverCode,FactoryCode,IsPrimary,IsActive
+EXAMPLE_DRV_01,EXAMPLE_PLANT_ALPHA,true,true
+EXAMPLE_DRV_02,EXAMPLE_PLANT_ALPHA,true,true

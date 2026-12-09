@@ -1,0 +1,15 @@
+[
+  {
+    "code": "EXAMPLE_PLANT_ALPHA",
+    "name": "EXAMPLE TEMPLATE FACTORY - REPLACE WITH REAL DATA",
+    "timezone": "UTC",
+    "centerLatitude": 0.0,
+    "centerLongitude": 0.0,
+    "geofenceRadiusMeters": 1500,
+    "initialRadiusMeters": 100,
+    "radiusIncrementMeters": 100,
+    "expansionIntervalSeconds": 13,
+    "maxRadiusMeters": 1000,
+    "requireEmployeeDeliveryConfirmation": false
+  }
+]

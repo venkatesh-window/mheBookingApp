@@ -1,0 +1,4 @@
+FactoryCode,Code,Name,LocationType,ZoneName,Latitude,Longitude,LocalX,LocalY,IsPickupAllowed,IsDropAllowed,IsActive
+PILOT_PLANT_UAT,PILOT_DOCK_A,Receiving Dock A (Synthetic Pilot),Dock,Zone-North,28.5005,77.2000,,,true,true,true
+PILOT_PLANT_UAT,PILOT_BAY_B1,Assembly Line B1 (Synthetic Pilot),AssemblyLine,Zone-East,28.5015,77.2015,,,true,true,true
+PILOT_PLANT_UAT,PILOT_STAGING_C,Heavy Welding Bay C (Synthetic Pilot),Bay,Zone-South,28.5025,77.2005,,,false,true,true

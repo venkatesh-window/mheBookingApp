@@ -1,0 +1,4 @@
+DriverCode,FactoryCode,IsPrimary,IsActive
+PLT_DRV_01,PILOT_PLANT_UAT,true,true
+PLT_DRV_02,PILOT_PLANT_UAT,true,true
+PLT_DRV_03,PILOT_PLANT_UAT,true,true

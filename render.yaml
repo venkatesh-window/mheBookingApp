@@ -1,0 +1,41 @@
+databases:
+  - name: mhe-postgres
+    databaseName: mhe_booking
+    user: mhe_app
+    plan: free
+
+services:
+  - type: web
+    name: mhe-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infrastructure/Dockerfile.backend
+    dockerContext: ./backend
+    healthCheckPath: /health/ready
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__DefaultConnection
+        fromDatabase:
+          name: mhe-postgres
+          property: connectionString
+      - key: Database__AutoMigrateOnStartup
+        value: "true"
+      - key: ContextAuth__SigningKey
+        generateValue: true
+      - key: ContextAuth__AdminBootstrapKey
+        generateValue: true
+      - key: Otp__Pepper
+        generateValue: true
+      - key: Redis__Enabled
+        value: "false"
+      - key: Swagger__Enabled
+        value: "false"
+      - key: EnterpriseAuth__Enabled
+        value: "false"
+      - key: EnterpriseAuth__PreserveNoLoginPortals
+        value: "true"
+      - key: EnterpriseAuth__AllowHs256TestKey
+        value: "false"
+      - key: Cors__AllowedOriginsCsv
+        sync: false

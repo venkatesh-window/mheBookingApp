@@ -1,0 +1,4 @@
+FactoryCode,MheTypeCode,AssetNumber,CapacityKg,OperationalStatus,AvailabilityStatus,HomeLocationCode,LastLatitude,LastLongitude,AttributesJson
+PILOT_PLANT_UAT,PILOT_FL_3T,PLT-FL-001,3000,Operational,Available,PILOT_DOCK_A,28.5005,77.2000,
+PILOT_PLANT_UAT,PILOT_FL_3T,PLT-FL-002,3000,Operational,Available,PILOT_BAY_B1,28.5015,77.2015,
+PILOT_PLANT_UAT,PILOT_TUG_5T,PLT-TG-001,5000,Operational,Available,PILOT_DOCK_A,28.5002,77.2000,

@@ -1,0 +1,2 @@
+FactoryCode,EdgeCode,StartNodeCode,EndNodeCode,DistanceMeters,RoadType,IsOneWay,RoadStatus,IsRestrictedZone,AllowedMheTypeCodesCsv,MaxWeightKg,MaxHeightMeters,MaxWidthMeters,SpeedLimitMps
+EXAMPLE_PLANT_ALPHA,EX_E1,EX_N1,EX_N2,165,MainAisle,false,Open,false,,5000,5.0,3.0,3.2

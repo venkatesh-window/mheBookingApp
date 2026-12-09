@@ -1,0 +1,21 @@
+# .NET build artifacts
+**/bin/
+**/obj/
+**/.vs/
+*.user
+TestResults/
+*.trx
+
+# Angular / Node artifacts
+**/node_modules/
+**/dist/
+**/.angular/
+**/.cache/
+
+# Platform & local secrets
+**/.vercel/
+.env
+.env.*
+!.env.example
+*.dump
+*.log

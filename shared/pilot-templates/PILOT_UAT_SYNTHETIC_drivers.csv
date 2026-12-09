@@ -1,0 +1,4 @@
+DriverCode,DisplayName,BadgeNumber,IsActive
+PLT_DRV_01,Pilot Operator Alpha,PLT-B101,true
+PLT_DRV_02,Pilot Operator Bravo,PLT-B102,true
+PLT_DRV_03,Pilot Operator Charlie,PLT-B103,true

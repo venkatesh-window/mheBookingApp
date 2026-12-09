@@ -1,0 +1,3 @@
+DriverCode,DisplayName,BadgeNumber,IsActive
+EXAMPLE_DRV_01,Example Operator 01,EX-BADGE-1001,true
+EXAMPLE_DRV_02,Example Operator 02,EX-BADGE-1002,true

@@ -1,0 +1,3 @@
+FactoryCode,Code,Name,Description,MinCapacityKg,MaxCapacityKg,DefaultSpeedMps,IconKey,IsActive
+EXAMPLE_PLANT_ALPHA,EX_FORKLIFT_3T,Example Forklift 3T,Template counterbalance forklift category - replace with real plant MHE catalog,1500,3000,2.8,forklift,true
+EXAMPLE_PLANT_ALPHA,EX_REACH_2T,Example Reach Truck 2T,Template high-rack reach truck category - replace with real plant MHE catalog,1000,2000,2.4,reach-truck,true
