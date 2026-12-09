@@ -38,7 +38,7 @@ import { IndustrialIconComponent } from './shared/components/industrial-icon.com
                 class="fac-pill"
                 [class.is-active]="store.selectedFactoryId() === fac.id"
                 (click)="switchFactory(fac.id)">
-                {{ fac.code }}
+                {{ fac.name }}
               </button>
             }
           }

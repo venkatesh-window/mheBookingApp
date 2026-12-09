@@ -1,7 +1,14 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { DriverContextStore } from '../auth/driver-context.store';
+import {
+  CheckedInEquipment,
+  DriverContextStore,
+  OpenDriverFactorySummary,
+  OpenDriverSummary,
+  OpenMheAssetSummary,
+  OpenMheTypeSummary
+} from '../auth/driver-context.store';
 import {
   AcceptBookingResponse,
   ArriveAtDestinationResponse,
@@ -38,15 +45,29 @@ export class DriverPortalApiService {
 
   getOpenBootstrap(factoryId?: string): Observable<{
     authRequired: boolean;
-    factories: Array<{ id: string; code: string; name: string }>;
-    drivers: Array<{ driverId: string; driverCode: string; displayName: string; factoryId: string; availabilityStatus: string }>;
+    factories: OpenDriverFactorySummary[];
+    drivers: OpenDriverSummary[];
+    mheTypes: OpenMheTypeSummary[];
+    mheAssets: OpenMheAssetSummary[];
   }> {
     const query = factoryId ? `?factoryId=${encodeURIComponent(factoryId)}` : '';
     return this.http.get<{
       authRequired: boolean;
-      factories: Array<{ id: string; code: string; name: string }>;
-      drivers: Array<{ driverId: string; driverCode: string; displayName: string; factoryId: string; availabilityStatus: string }>;
+      factories: OpenDriverFactorySummary[];
+      drivers: OpenDriverSummary[];
+      mheTypes: OpenMheTypeSummary[];
+      mheAssets: OpenMheAssetSummary[];
     }>(`${this.baseUrl}/open/bootstrap${query}`);
+  }
+
+  openDriverCheckIn(payload: {
+    factoryId: string;
+    mheAssetId: string;
+    mheTypeId?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  }): Observable<CheckedInEquipment> {
+    return this.http.post<CheckedInEquipment>(`${this.baseUrl}/open/driver-checkin`, payload);
   }
 
   updateAvailability(

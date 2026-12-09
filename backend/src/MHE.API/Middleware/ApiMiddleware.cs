@@ -112,7 +112,7 @@ public sealed class FactoryContextAuthorizationMiddleware
         // Public health, OpenAPI UI, open bootstrap metadata, and enterprise auth status/exchange entrypoints
         if (path.StartsWith("/health", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/api/v1/open/bootstrap", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/open/", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/auth/enterprise/status", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/auth/enterprise/exchange", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/", StringComparison.OrdinalIgnoreCase))

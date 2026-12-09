@@ -1,0 +1,41 @@
+factory_id,factory_name,mhe_number,mhe_type
+1,Factory 1,12345,Forklift
+1,Factory 1,12346,Forklift
+1,Factory 1,12347,Order Picker
+1,Factory 1,12348,Order Picker
+1,Factory 1,12349,Pallet Jack
+1,Factory 1,12350,Pallet Jack
+1,Factory 1,12351,Side Loader
+1,Factory 1,12352,Side Loader
+1,Factory 1,12353,Walkie Stacker
+1,Factory 1,12354,Walkie Stacker
+2,Factory 2,12355,Forklift
+2,Factory 2,12356,Forklift
+2,Factory 2,12357,Order Picker
+2,Factory 2,12358,Order Picker
+2,Factory 2,12359,Pallet Jack
+2,Factory 2,12360,Pallet Jack
+2,Factory 2,12361,Side Loader
+2,Factory 2,12362,Side Loader
+2,Factory 2,12363,Walkie Stacker
+2,Factory 2,12364,Walkie Stacker
+3,Factory 3,12365,Forklift
+3,Factory 3,12366,Forklift
+3,Factory 3,12367,Order Picker
+3,Factory 3,12368,Order Picker
+3,Factory 3,12369,Pallet Jack
+3,Factory 3,12370,Pallet Jack
+3,Factory 3,12371,Side Loader
+3,Factory 3,12372,Side Loader
+3,Factory 3,12373,Walkie Stacker
+3,Factory 3,12374,Walkie Stacker
+4,Factory 4,12375,Forklift
+4,Factory 4,12376,Forklift
+4,Factory 4,12377,Order Picker
+4,Factory 4,12378,Order Picker
+4,Factory 4,12379,Pallet Jack
+4,Factory 4,12380,Pallet Jack
+4,Factory 4,12381,Side Loader
+4,Factory 4,12382,Side Loader
+4,Factory 4,12383,Walkie Stacker
+4,Factory 4,12384,Walkie Stacker

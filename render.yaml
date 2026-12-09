@@ -21,6 +21,8 @@ services:
           property: connectionString
       - key: Database__AutoMigrateOnStartup
         value: "true"
+      - key: Database__SeedDefaultCatalogOnStartup
+        value: "true"
       - key: ContextAuth__RequireAuthentication
         value: "false"
       - key: ContextAuth__SigningKey

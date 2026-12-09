@@ -2,6 +2,11 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MHE.Application.Common;
+using MHE.Application.Modules.Dispatch;
+using MHE.Domain.Common;
+using MHE.Domain.Entities;
+using MHE.Domain.Enums;
 using MHE.Infrastructure.Persistence;
 using MHE.Infrastructure.Security;
 
@@ -14,11 +19,16 @@ public sealed class OpenAccessController : ControllerBase
 {
     private readonly MheDbContext _db;
     private readonly IOptions<ContextAuthOptions> _authOptions;
+    private readonly IDispatchWakeupSignal _wakeup;
 
-    public OpenAccessController(MheDbContext db, IOptions<ContextAuthOptions> authOptions)
+    public OpenAccessController(
+        MheDbContext db,
+        IOptions<ContextAuthOptions> authOptions,
+        IDispatchWakeupSignal wakeup)
     {
         _db = db;
         _authOptions = authOptions;
+        _wakeup = wakeup;
     }
 
     [HttpGet("bootstrap")]
@@ -28,25 +38,87 @@ public sealed class OpenAccessController : ControllerBase
     {
         if (_authOptions.Value.RequireAuthentication)
         {
-            return Ok(new OpenBootstrapDto(true, [], []));
+            return Ok(new OpenBootstrapDto(true, [], [], [], []));
         }
 
-        var factories = await _db.Factories
+        var rawFactories = await _db.Factories
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(f => f.IsActive)
-            .OrderBy(f => f.CreatedAt)
+            .ToListAsync(ct);
+
+        var factories = rawFactories
+            .OrderBy(f => int.TryParse(f.Code, out var num) ? num : int.MaxValue)
+            .ThenBy(f => f.Code, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => f.CreatedAt)
             .Select(f => new OpenFactoryOptionDto(
                 f.Id,
                 f.Code,
                 f.Name,
                 f.CenterLatitude,
                 f.CenterLongitude))
-            .ToListAsync(ct);
+            .ToList();
 
-        var targetFactoryId = factoryId.HasValue && factories.Any(f => f.Id == factoryId.Value)
-            ? factoryId.Value
+        var hasFilterFactory = factoryId.HasValue && factories.Any(f => f.Id == factoryId.Value);
+        var targetFactoryId = hasFilterFactory
+            ? factoryId!.Value
             : (factories.Count > 0 ? factories[0].Id : Guid.Empty);
+
+        var activeFactoryIds = hasFilterFactory
+            ? new List<Guid> { targetFactoryId }
+            : factories.Select(f => f.Id).ToList();
+
+        var mheTypes = activeFactoryIds.Count == 0
+            ? new List<OpenMheTypeOptionDto>()
+            : await _db.MheTypes
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(t => activeFactoryIds.Contains(t.FactoryId) && t.IsActive)
+                .OrderBy(t => t.Name)
+                .Select(t => new OpenMheTypeOptionDto(
+                    t.Id,
+                    t.FactoryId,
+                    t.Code,
+                    t.Name,
+                    t.IconKey))
+                .ToListAsync(ct);
+
+        var rawAssets = activeFactoryIds.Count == 0
+            ? []
+            : await _db.MheAssets
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Include(a => a.MheType)
+                .Where(a => activeFactoryIds.Contains(a.FactoryId) && a.MheType.IsActive)
+                .OrderBy(a => a.AssetNumber)
+                .Select(a => new
+                {
+                    a.Id,
+                    a.FactoryId,
+                    a.MheTypeId,
+                    MheTypeCode = a.MheType.Code,
+                    MheTypeName = a.MheType.Name,
+                    a.AssetNumber,
+                    a.OperationalStatus,
+                    a.AvailabilityStatus,
+                    a.CurrentBookingId
+                })
+                .ToListAsync(ct);
+
+        var mheAssets = rawAssets
+            .OrderBy(a => int.TryParse(a.AssetNumber, out var num) ? num : int.MaxValue)
+            .ThenBy(a => a.AssetNumber, StringComparer.OrdinalIgnoreCase)
+            .Select(a => new OpenMheAssetOptionDto(
+                a.Id,
+                a.FactoryId,
+                a.MheTypeId,
+                a.MheTypeCode,
+                a.MheTypeName,
+                a.AssetNumber,
+                a.OperationalStatus.ToSnakeUpper(),
+                a.AvailabilityStatus.ToSnakeUpper(),
+                a.CurrentBookingId))
+            .ToList();
 
         var drivers = new List<OpenDriverOptionDto>();
         if (targetFactoryId != Guid.Empty)
@@ -72,18 +144,226 @@ public sealed class OpenAccessController : ControllerBase
                     d.DriverCode,
                     d.DisplayName,
                     d.FactoryId,
-                    MHE.Domain.Enums.EnumFormatExtensions.ToSnakeUpper(d.Status)))
+                    d.Status.ToSnakeUpper()))
                 .ToList();
         }
 
-        return Ok(new OpenBootstrapDto(false, factories, drivers));
+        return Ok(new OpenBootstrapDto(false, factories, drivers, mheTypes, mheAssets));
+    }
+
+    [HttpPost("driver-checkin")]
+    public async Task<ActionResult<OpenDriverCheckInResponseDto>> DriverCheckIn(
+        [FromBody] OpenDriverCheckInRequestDto request,
+        CancellationToken ct = default)
+    {
+        if (_authOptions.Value.RequireAuthentication)
+        {
+            return NotFound();
+        }
+
+        if (request.FactoryId == Guid.Empty)
+        {
+            throw new AppDomainException("FACTORY_REQUIRED", "Select a factory before proceeding.", 400);
+        }
+
+        var factory = await _db.Factories
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(f => f.Id == request.FactoryId && f.IsActive, ct)
+            ?? throw new AppDomainException("FACTORY_NOT_FOUND", "Selected factory was not found.", 404);
+
+        MheAsset? asset = null;
+        if (request.MheAssetId.HasValue && request.MheAssetId.Value != Guid.Empty)
+        {
+            asset = await _db.MheAssets
+                .IgnoreQueryFilters()
+                .Include(a => a.MheType)
+                .FirstOrDefaultAsync(a => a.Id == request.MheAssetId.Value && a.FactoryId == factory.Id, ct);
+        }
+        else if (!string.IsNullOrWhiteSpace(request.MheNumber))
+        {
+            var num = request.MheNumber.Trim();
+            asset = await _db.MheAssets
+                .IgnoreQueryFilters()
+                .Include(a => a.MheType)
+                .FirstOrDefaultAsync(a => a.FactoryId == factory.Id && a.AssetNumber == num, ct);
+        }
+
+        if (asset is null)
+        {
+            throw new AppDomainException("MHE_NOT_IN_FACTORY", "Selected MHE number does not belong to the chosen factory.", 404);
+        }
+
+        if (request.MheTypeId.HasValue && request.MheTypeId.Value != Guid.Empty && asset.MheTypeId != request.MheTypeId.Value)
+        {
+            throw new AppDomainException("MHE_TYPE_MISMATCH", $"MHE #{asset.AssetNumber} is a {asset.MheType.Name}, not the requested type.", 400);
+        }
+
+        if (asset.OperationalStatus != MheOperationalStatus.Operational)
+        {
+            throw new AppDomainException("MHE_NOT_OPERATIONAL", $"MHE #{asset.AssetNumber} is currently {asset.OperationalStatus.ToSnakeUpper()}.", 409);
+        }
+
+        var utcNow = DateTimeOffset.UtcNow;
+        var driverCode = $"OP-{asset.AssetNumber}";
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        var driver = await _db.Drivers.FirstOrDefaultAsync(d => d.DriverCode == driverCode, ct);
+        if (driver is null)
+        {
+            driver = new Driver
+            {
+                DriverCode = driverCode,
+                DisplayName = $"Operator {asset.AssetNumber}",
+                BadgeNumber = asset.AssetNumber,
+                IsActive = true,
+                CreatedAt = utcNow
+            };
+            _db.Drivers.Add(driver);
+            await _db.SaveChangesAsync(ct);
+        }
+
+        var hasAssign = await _db.DriverFactoryAssignments
+            .IgnoreQueryFilters()
+            .AnyAsync(a => a.FactoryId == factory.Id && a.DriverId == driver.Id, ct);
+        if (!hasAssign)
+        {
+            _db.DriverFactoryAssignments.Add(new DriverFactoryAssignment
+            {
+                DriverId = driver.Id,
+                FactoryId = factory.Id,
+                IsPrimary = true,
+                IsActive = true,
+                AssignedAt = utcNow
+            });
+        }
+
+        var hasQual = await _db.DriverQualifications
+            .IgnoreQueryFilters()
+            .AnyAsync(q => q.FactoryId == factory.Id && q.DriverId == driver.Id && q.MheTypeId == asset.MheTypeId && q.IsActive, ct);
+        if (!hasQual)
+        {
+            _db.DriverQualifications.Add(new DriverQualification
+            {
+                DriverId = driver.Id,
+                FactoryId = factory.Id,
+                MheTypeId = asset.MheTypeId,
+                CertificationCode = $"CERT-{asset.AssetNumber}",
+                ValidFrom = utcNow.AddDays(-1),
+                IsActive = true
+            });
+        }
+
+        // Release any other idle operator reference pointing to this same asset
+        var priorHolders = await _db.DriverAvailabilities
+            .IgnoreQueryFilters()
+            .Where(da => da.FactoryId == factory.Id
+                && da.CurrentMheAssetId == asset.Id
+                && da.DriverId != driver.Id
+                && da.CurrentBookingId == null)
+            .ToListAsync(ct);
+        foreach (var holder in priorHolders)
+        {
+            holder.CurrentMheAssetId = null;
+            holder.UpdatedAt = utcNow;
+        }
+
+        var avail = await _db.DriverAvailabilities
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(da => da.FactoryId == factory.Id && da.DriverId == driver.Id, ct);
+
+        if (avail is null)
+        {
+            avail = new DriverAvailability
+            {
+                DriverId = driver.Id,
+                FactoryId = factory.Id,
+                Status = DriverAvailabilityStatus.Available,
+                IsOnline = true,
+                CurrentMheAssetId = asset.Id,
+                CurrentLatitude = request.Latitude.HasValue && request.Longitude.HasValue && GeoMath.IsValidCoordinate(request.Latitude.Value, request.Longitude.Value)
+                    ? request.Latitude.Value
+                    : factory.CenterLatitude,
+                CurrentLongitude = request.Latitude.HasValue && request.Longitude.HasValue && GeoMath.IsValidCoordinate(request.Latitude.Value, request.Longitude.Value)
+                    ? request.Longitude.Value
+                    : factory.CenterLongitude,
+                LastLocationAt = utcNow,
+                LastHeartbeatAt = utcNow,
+                UpdatedAt = utcNow
+            };
+            _db.DriverAvailabilities.Add(avail);
+        }
+        else
+        {
+            if (avail.CurrentBookingId.HasValue && asset.CurrentBookingId != avail.CurrentBookingId)
+            {
+                throw new AppDomainException("DRIVER_ON_ACTIVE_TRIP", "Complete the active trip before switching MHE equipment.", 409);
+            }
+
+            if (avail.CurrentBookingId is null)
+            {
+                if (asset.CurrentBookingId.HasValue)
+                {
+                    throw new AppDomainException("MHE_CURRENTLY_IN_USE", $"MHE #{asset.AssetNumber} is currently assigned to an active trip.", 409);
+                }
+
+                avail.Status = DriverAvailabilityStatus.Available;
+            }
+
+            avail.IsOnline = true;
+            avail.CurrentMheAssetId = asset.Id;
+            avail.LastHeartbeatAt = utcNow;
+            if (request.Latitude.HasValue && request.Longitude.HasValue && GeoMath.IsValidCoordinate(request.Latitude.Value, request.Longitude.Value))
+            {
+                avail.CurrentLatitude = request.Latitude.Value;
+                avail.CurrentLongitude = request.Longitude.Value;
+                avail.LastLocationAt = utcNow;
+            }
+            else if (!avail.CurrentLatitude.HasValue || !avail.CurrentLongitude.HasValue)
+            {
+                avail.CurrentLatitude = factory.CenterLatitude;
+                avail.CurrentLongitude = factory.CenterLongitude;
+                avail.LastLocationAt = utcNow;
+            }
+            avail.UpdatedAt = utcNow;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var searchingBookingIds = await _db.Bookings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(b => b.FactoryId == factory.Id && b.Status == BookingStatus.SearchingForDriver)
+            .Select(b => b.Id)
+            .ToListAsync(ct);
+
+        foreach (var bId in searchingBookingIds)
+        {
+            await _wakeup.NotifyBookingQueuedAsync(bId, ct);
+        }
+
+        return Ok(new OpenDriverCheckInResponseDto(
+            factory.Id,
+            factory.Code,
+            factory.Name,
+            driver.Id,
+            driver.DriverCode,
+            driver.DisplayName,
+            asset.Id,
+            asset.AssetNumber,
+            asset.MheTypeId,
+            asset.MheType.Code,
+            asset.MheType.Name));
     }
 }
 
 public sealed record OpenBootstrapDto(
     bool AuthRequired,
     IReadOnlyList<OpenFactoryOptionDto> Factories,
-    IReadOnlyList<OpenDriverOptionDto> Drivers);
+    IReadOnlyList<OpenDriverOptionDto> Drivers,
+    IReadOnlyList<OpenMheTypeOptionDto> MheTypes,
+    IReadOnlyList<OpenMheAssetOptionDto> MheAssets);
 
 public sealed record OpenFactoryOptionDto(
     Guid Id,
@@ -98,3 +378,42 @@ public sealed record OpenDriverOptionDto(
     string DisplayName,
     Guid FactoryId,
     string AvailabilityStatus);
+
+public sealed record OpenMheTypeOptionDto(
+    Guid Id,
+    Guid FactoryId,
+    string Code,
+    string Name,
+    string IconKey);
+
+public sealed record OpenMheAssetOptionDto(
+    Guid Id,
+    Guid FactoryId,
+    Guid MheTypeId,
+    string MheTypeCode,
+    string MheTypeName,
+    string AssetNumber,
+    string OperationalStatus,
+    string AvailabilityStatus,
+    Guid? CurrentBookingId);
+
+public sealed record OpenDriverCheckInRequestDto(
+    Guid FactoryId,
+    Guid? MheAssetId,
+    string? MheNumber = null,
+    Guid? MheTypeId = null,
+    double? Latitude = null,
+    double? Longitude = null);
+
+public sealed record OpenDriverCheckInResponseDto(
+    Guid FactoryId,
+    string FactoryCode,
+    string FactoryName,
+    Guid DriverId,
+    string DriverCode,
+    string DisplayName,
+    Guid MheAssetId,
+    string MheNumber,
+    Guid MheTypeId,
+    string MheTypeCode,
+    string MheTypeName);

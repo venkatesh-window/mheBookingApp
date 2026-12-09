@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using MHE.Application.DTOs;
 using MHE.Application.Modules.Assignment;
@@ -9,6 +10,7 @@ using MHE.Domain.Common;
 using MHE.Domain.Entities;
 using MHE.Domain.Enums;
 using MHE.Infrastructure.Persistence;
+using MHE.Infrastructure.Security;
 
 namespace MHE.Infrastructure.Repositories;
 
@@ -16,11 +18,16 @@ public sealed class DispatchRepository : IDispatchRepository
 {
     private readonly MheDbContext _db;
     private readonly IPostGisCapabilityProbe _postGisProbe;
+    private readonly IOptions<ContextAuthOptions> _authOptions;
 
-    public DispatchRepository(MheDbContext db, IPostGisCapabilityProbe postGisProbe)
+    public DispatchRepository(
+        MheDbContext db,
+        IPostGisCapabilityProbe postGisProbe,
+        IOptions<ContextAuthOptions>? authOptions = null)
     {
         _db = db;
         _postGisProbe = postGisProbe;
+        _authOptions = authOptions ?? Options.Create(new ContextAuthOptions());
     }
 
     public async Task<int> ReleaseDueScheduledBookingsAsync(DateTimeOffset utcNow, CancellationToken ct = default)
@@ -241,6 +248,15 @@ public sealed class DispatchRepository : IDispatchRepository
                     )))
                 )";
 
+        var provisionedContextJoin = _authOptions.Value.RequireAuthentication
+            ? @"JOIN provisioned_contexts pc
+              ON pc.driver_id = d.id
+             AND pc.factory_id = @factoryId
+             AND pc.context_type = 'DRIVER_PORTAL'
+             AND pc.is_revoked = false
+             AND (pc.expires_at IS NULL OR pc.expires_at > @utcNow)"
+            : string.Empty;
+
         var sql = $@"
             SELECT d.id AS driver_id,
                    d.driver_code,
@@ -254,12 +270,7 @@ public sealed class DispatchRepository : IDispatchRepository
               ON da.driver_id = d.id AND da.factory_id = @factoryId
             JOIN driver_qualifications dq
               ON dq.driver_id = d.id AND dq.factory_id = @factoryId AND dq.mhe_type_id = @mheTypeId
-            JOIN provisioned_contexts pc
-              ON pc.driver_id = d.id
-             AND pc.factory_id = @factoryId
-             AND pc.context_type = 'DRIVER_PORTAL'
-             AND pc.is_revoked = false
-             AND (pc.expires_at IS NULL OR pc.expires_at > @utcNow)
+            {provisionedContextJoin}
             WHERE d.is_active = true
               AND da.status = 'AVAILABLE'
               AND da.is_online = true

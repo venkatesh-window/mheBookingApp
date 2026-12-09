@@ -27,6 +27,42 @@ export interface OpenDriverFactorySummary {
   name: string;
 }
 
+export interface OpenMheTypeSummary {
+  id: string;
+  factoryId: string;
+  code: string;
+  name: string;
+  iconKey: string;
+}
+
+export interface OpenMheAssetSummary {
+  id: string;
+  factoryId: string;
+  mheTypeId: string;
+  mheTypeCode: string;
+  mheTypeName: string;
+  assetNumber: string;
+  operationalStatus: string;
+  availabilityStatus: string;
+  currentBookingId?: string | null;
+}
+
+export interface CheckedInEquipment {
+  factoryId: string;
+  factoryCode: string;
+  factoryName: string;
+  driverId: string;
+  driverCode: string;
+  displayName: string;
+  mheAssetId: string;
+  mheNumber: string;
+  mheTypeId: string;
+  mheTypeCode: string;
+  mheTypeName: string;
+}
+
+const CHECKIN_STORAGE_KEY = 'cat_mhe_driver_checkin';
+
 @Injectable({ providedIn: 'root' })
 export class DriverContextStore {
   private readonly _authRequired = signal<boolean>(
@@ -35,8 +71,11 @@ export class DriverContextStore {
   private readonly _token = signal<string>(this.resolveInitialToken());
   private readonly _selectedFactoryId = signal<string>(this.resolveQueryOrStorage('factoryId', 'cat_mhe_driver_factory_id'));
   private readonly _selectedDriverId = signal<string>(this.resolveQueryOrStorage('driverId', 'cat_mhe_driver_id'));
+  private readonly _checkedInEquipment = signal<CheckedInEquipment | null>(this.loadInitialCheckIn());
   private readonly _availableFactories = signal<OpenDriverFactorySummary[]>([]);
   private readonly _availableDrivers = signal<OpenDriverSummary[]>([]);
+  private readonly _availableMheTypes = signal<OpenMheTypeSummary[]>([]);
+  private readonly _availableMheAssets = signal<OpenMheAssetSummary[]>([]);
   private readonly _profile = signal<DriverProfile | null>(null);
   private readonly _error = signal<string | null>(null);
   private readonly _browserOnline = signal<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -45,13 +84,22 @@ export class DriverContextStore {
   readonly token = this._token.asReadonly();
   readonly selectedFactoryId = this._selectedFactoryId.asReadonly();
   readonly selectedDriverId = this._selectedDriverId.asReadonly();
+  readonly checkedInEquipment = this._checkedInEquipment.asReadonly();
   readonly availableFactories = this._availableFactories.asReadonly();
   readonly availableDrivers = this._availableDrivers.asReadonly();
+  readonly availableMheTypes = this._availableMheTypes.asReadonly();
+  readonly availableMheAssets = this._availableMheAssets.asReadonly();
   readonly profile = this._profile.asReadonly();
   readonly error = this._error.asReadonly();
   readonly browserOnline = this._browserOnline.asReadonly();
 
   readonly isProvisioned = computed(() => !this._authRequired() || this._token().trim().length > 0);
+  readonly hasActiveShiftSelection = computed(() => {
+    if (this._authRequired()) return this.isProvisioned();
+    return this._checkedInEquipment() !== null
+      && this._selectedFactoryId().trim().length > 0
+      && this._selectedDriverId().trim().length > 0;
+  });
   readonly apiBaseUrl = computed(() => window.__MHE_DRIVER_CONFIG__?.apiBaseUrl || environment.apiBaseUrl);
   readonly hubBaseUrl = computed(() => window.__MHE_DRIVER_CONFIG__?.hubBaseUrl || environment.hubBaseUrl);
 
@@ -84,14 +132,41 @@ export class DriverContextStore {
     this._error.set(null);
   }
 
-  setOpenCatalog(factories: OpenDriverFactorySummary[], drivers: OpenDriverSummary[]): void {
+  setOpenCatalog(
+    factories: OpenDriverFactorySummary[],
+    drivers: OpenDriverSummary[],
+    mheTypes: OpenMheTypeSummary[] = [],
+    mheAssets: OpenMheAssetSummary[] = []
+  ): void {
     this._availableFactories.set(factories);
     this._availableDrivers.set(drivers);
-    if (factories.length > 0 && !this._selectedFactoryId()) {
-      this._selectedFactoryId.set(factories[0].id);
+    this._availableMheTypes.set(mheTypes);
+    this._availableMheAssets.set(mheAssets);
+  }
+
+  completeOpenCheckIn(equipment: CheckedInEquipment): void {
+    this._checkedInEquipment.set(equipment);
+    this._selectedFactoryId.set(equipment.factoryId);
+    this._selectedDriverId.set(equipment.driverId);
+    this._profile.set(null);
+    this._error.set(null);
+    this.saveStorage('cat_mhe_driver_factory_id', equipment.factoryId);
+    this.saveStorage('cat_mhe_driver_id', equipment.driverId);
+    try {
+      localStorage.setItem(CHECKIN_STORAGE_KEY, JSON.stringify(equipment));
+    } catch {
+      // Ignore storage error
     }
-    if (drivers.length > 0 && (!this._selectedDriverId() || !drivers.some((d) => d.driverId === this._selectedDriverId()))) {
-      this._selectedDriverId.set(drivers[0].driverId);
+  }
+
+  clearOpenCheckIn(): void {
+    this._checkedInEquipment.set(null);
+    this._profile.set(null);
+    this._error.set(null);
+    try {
+      localStorage.removeItem(CHECKIN_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
     }
   }
 
@@ -123,6 +198,21 @@ export class DriverContextStore {
   clear(): void {
     this._profile.set(null);
     this.setProvisionedToken('');
+  }
+
+  private loadInitialCheckIn(): CheckedInEquipment | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(CHECKIN_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as CheckedInEquipment;
+      if (parsed && parsed.factoryId && parsed.driverId && parsed.mheNumber) {
+        return parsed;
+      }
+    } catch {
+      // Ignore parse/storage errors
+    }
+    return null;
   }
 
   private saveStorage(key: string, val: string): void {

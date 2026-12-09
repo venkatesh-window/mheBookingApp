@@ -211,6 +211,17 @@ if (app.Configuration.GetValue<bool>("Database:AutoMigrateOnStartup"))
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<MheDbContext>();
     await db.Database.MigrateAsync();
+
+    if (app.Configuration.GetValue<bool>("Database:SeedDefaultCatalogOnStartup"))
+    {
+        await MheCatalogSeeder.SeedAsync(db);
+    }
+}
+else if (app.Configuration.GetValue<bool>("Database:SeedDefaultCatalogOnStartup"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<MheDbContext>();
+    await MheCatalogSeeder.SeedAsync(db);
 }
 
 app.Run();
