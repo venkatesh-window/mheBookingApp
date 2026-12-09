@@ -22,6 +22,7 @@ export type RealtimeConnectionState = 'disconnected' | 'connecting' | 'connected
 export class UserSignalRService implements OnDestroy {
   private readonly store = inject(FactoryContextStore);
   private connection: signalR.HubConnection | null = null;
+  private connectInFlight: Promise<void> | null = null;
   private activeBookingSubscription: string | null = null;
 
   readonly connectionState = signal<RealtimeConnectionState>('disconnected');
@@ -50,6 +51,11 @@ export class UserSignalRService implements OnDestroy {
       return;
     }
 
+    if (this.connectInFlight) {
+      await this.connectInFlight;
+      return;
+    }
+
     const hubQuery = !token && factory?.factoryId
       ? `?factoryId=${encodeURIComponent(factory.factoryId)}`
       : '';
@@ -68,11 +74,22 @@ export class UserSignalRService implements OnDestroy {
 
     if (this.connection.state === signalR.HubConnectionState.Disconnected) {
       this.connectionState.set('connecting');
-      await this.connection.start();
-      this.connectionState.set('connected');
-      if (this.activeBookingSubscription) {
-        await this.connection.invoke('SubscribeBooking', this.activeBookingSubscription);
-      }
+      const conn = this.connection;
+      this.connectInFlight = (async () => {
+        try {
+          await conn.start();
+          this.connectionState.set('connected');
+          if (this.activeBookingSubscription) {
+            await conn.invoke('SubscribeBooking', this.activeBookingSubscription).catch(() => undefined);
+          }
+        } catch (err) {
+          this.connectionState.set('disconnected');
+          throw err;
+        } finally {
+          this.connectInFlight = null;
+        }
+      })();
+      await this.connectInFlight;
     }
   }
 

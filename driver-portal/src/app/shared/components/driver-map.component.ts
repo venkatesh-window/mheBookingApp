@@ -117,6 +117,7 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.renderEndpointLayers();
     this.renderRouteLayer(true);
     this.updateDriverMarker();
+    setTimeout(() => this.map?.invalidateSize(), 60);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -131,6 +132,7 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (changes['driverLatitude'] || changes['driverLongitude'] || changes['headingDegrees']) {
       this.updateDriverMarker();
     }
+    setTimeout(() => this.map?.invalidateSize(), 30);
   }
 
   ngOnDestroy(): void {

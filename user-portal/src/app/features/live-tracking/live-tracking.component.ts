@@ -528,7 +528,21 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.otpTickTimer = setInterval(() => this.refreshOtpTimers(), 1000);
+    let syncTick = 0;
+    this.otpTickTimer = setInterval(() => {
+      this.refreshOtpTimers();
+      syncTick++;
+      const status = this.booking()?.status;
+      if (syncTick % 5 === 0
+          && status
+          && status !== 'COMPLETED'
+          && status !== 'CANCELLED'
+          && status !== 'EXPIRED'
+          && status !== 'FAILED'
+          && this.signalr.connectionState() !== 'connected') {
+        this.fetchBookingAndTracking(id);
+      }
+    }, 1000);
 
     this.subs.add(
       this.signalr.deliveryCompleted$.subscribe((ev) => {
@@ -723,7 +737,7 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.resendingOtp.set(false);
-        this.otpFeedback.set(err?.error?.message || 'Unable to resend OTP right now.');
+        this.otpFeedback.set(err?.error?.detail || err?.error?.message || 'Unable to resend OTP right now.');
       }
     });
   }
@@ -753,7 +767,7 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.confirmingDelivery.set(false);
-        this.confirmError.set(err?.error?.message || 'Unable to confirm delivery.');
+        this.confirmError.set(err?.error?.detail || err?.error?.message || 'Unable to confirm delivery.');
       }
     });
   }

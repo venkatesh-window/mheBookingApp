@@ -168,4 +168,154 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.Equal("AVAILABLE", profile!.AvailabilityStatus);
         Assert.Equal("12345", profile.AssignedMheAsset?.AssetNumber);
     }
+
+    [Fact]
+    public async Task EndToEndOpenAccessWorkflow_SeededFactoryDispatchAcceptAStarOtpAndDelivery_Completes()
+    {
+        await using var api = _pg.CreateApiFactory(
+            enableWorkers: true,
+            extraConfig: new Dictionary<string, string?>
+            {
+                ["ContextAuth:RequireAuthentication"] = "false",
+                ["Database:SeedDefaultCatalogOnStartup"] = "true"
+            });
+
+        using (var scope = api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MheDbContext>();
+            await MheCatalogSeeder.SeedAsync(db);
+        }
+
+        using var client = api.CreateClient();
+        var boot = await (await client.GetAsync("/api/v1/open/bootstrap")).Content.ReadFromJsonAsync<OpenBootstrapDto>(JsonOpts);
+        var fac1 = boot!.Factories.First(f => f.Code == "1");
+        var asset12345 = boot.MheAssets.First(a => a.FactoryId == fac1.Id && a.AssetNumber == "12345");
+
+        // 1. Driver selects Factory 1 + MHE #12345 and checks in
+        var checkIn = await (await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
+        {
+            factoryId = fac1.Id,
+            mheAssetId = asset12345.Id,
+            mheTypeId = asset12345.MheTypeId
+        })).Content.ReadFromJsonAsync<OpenDriverCheckInResponseDto>(JsonOpts);
+        Assert.NotNull(checkIn);
+
+        // 2. User Portal loads Factory 1 locations and MHE types
+        using var locsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
+        locsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        locsReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        var locs = await (await client.SendAsync(locsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
+        Assert.True(locs!.Count >= 2);
+        var pickup = locs.First(l => l.Code == "F1-DOCK-A");
+        var drop = locs.First(l => l.Code == "F1-LINE-B");
+
+        // 3. User books Forklift immediately
+        using var bookReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bookings");
+        bookReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        bookReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        bookReq.Content = JsonContent.Create(new
+        {
+            mheTypeId = asset12345.MheTypeId,
+            bookingType = "IMMEDIATE",
+            estimatedDurationMinutes = 25,
+            pickup = new { factoryLocationId = pickup.Id, label = pickup.Name, latitude = pickup.Latitude, longitude = pickup.Longitude },
+            drop = new { factoryLocationId = drop.Id, label = drop.Name, latitude = drop.Latitude, longitude = drop.Longitude }
+        });
+        var createdResp = await client.SendAsync(bookReq);
+        Assert.Equal(HttpStatusCode.Created, createdResp.StatusCode);
+        var created = await createdResp.Content.ReadFromJsonAsync<BookingResponseDto>(JsonOpts);
+        Assert.NotNull(created);
+
+        // 4. Wait up to 8s for DynamicDispatchWorker to push offer to OP-12345
+        List<IncomingBookingRequestDto> pending = [];
+        for (var attempt = 0; attempt < 25; attempt++)
+        {
+            using var offerReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/driver/requests/pending");
+            offerReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+            offerReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+            offerReq.Headers.Add("X-Driver-Id", checkIn!.DriverId.ToString());
+            pending = await (await client.SendAsync(offerReq)).Content.ReadFromJsonAsync<List<IncomingBookingRequestDto>>(JsonOpts) ?? [];
+            if (pending.Any(o => o.BookingId == created!.BookingId)) break;
+            await Task.Delay(250);
+        }
+        Assert.Contains(pending, o => o.BookingId == created!.BookingId);
+
+        // 5. Driver accepts booking -> backend allocates MHE #12345 & calculates A* pickup route
+        using var acceptReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created!.BookingId}/accept");
+        acceptReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        acceptReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        acceptReq.Headers.Add("X-Driver-Id", checkIn!.DriverId.ToString());
+        var acceptResp = await client.SendAsync(acceptReq);
+        Assert.Equal(HttpStatusCode.OK, acceptResp.StatusCode);
+        var accepted = await acceptResp.Content.ReadFromJsonAsync<AcceptBookingResponseDto>(JsonOpts);
+        Assert.Equal("12345", accepted!.AllocatedMheAsset.AssetNumber);
+        Assert.NotNull(accepted.RouteToPickup);
+        Assert.True(accepted.RouteToPickup!.IsAvailable);
+        Assert.True(accepted.RouteToPickup.Polyline.Count >= 2);
+        Assert.Equal("LEG_TO_PICKUP", accepted.RouteToPickup.LegType);
+
+        // 6. Driver sends GPS sample and marks arrival at Pickup -> backend generates OTP
+        using var arrivePickupReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/arrive-pickup");
+        arrivePickupReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        arrivePickupReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        arrivePickupReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+        arrivePickupReq.Content = JsonContent.Create(new
+        {
+            latitude = pickup.Latitude,
+            longitude = pickup.Longitude,
+            accuracyMeters = 5.0,
+            clientTimestampUtc = DateTimeOffset.UtcNow,
+            mheAssetId = asset12345.Id
+        });
+        var arrPickupResp = await client.SendAsync(arrivePickupReq);
+        Assert.Equal(HttpStatusCode.OK, arrPickupResp.StatusCode);
+
+        // 7. User Portal reads generated Pickup OTP
+        using var otpReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/bookings/{created.BookingId}/pickup-otp");
+        otpReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        otpReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        var otpDto = await (await client.SendAsync(otpReq)).Content.ReadFromJsonAsync<UserPickupOtpResponseDto>(JsonOpts);
+        Assert.True(otpDto!.OtpAvailable);
+        Assert.Equal(6, otpDto.OtpCode!.Length);
+
+        // 8. Driver verifies OTP -> backend transitions status & calculates A* LEG_TO_DESTINATION route
+        using var verifyOtpReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/verify-otp");
+        verifyOtpReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        verifyOtpReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        verifyOtpReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+        verifyOtpReq.Content = JsonContent.Create(new
+        {
+            otpCode = otpDto.OtpCode,
+            latitude = pickup.Latitude,
+            longitude = pickup.Longitude,
+            accuracyMeters = 5.0,
+            clientTimestampUtc = DateTimeOffset.UtcNow
+        });
+        var verifyResp = await client.SendAsync(verifyOtpReq);
+        Assert.Equal(HttpStatusCode.OK, verifyResp.StatusCode);
+        var verified = await verifyResp.Content.ReadFromJsonAsync<VerifyPickupOtpResponseDto>(JsonOpts);
+        Assert.Equal("EN_ROUTE_TO_DESTINATION", verified!.Status);
+        Assert.NotNull(verified.DestinationRoute);
+        Assert.True(verified.DestinationRoute!.IsAvailable);
+        Assert.Equal("LEG_TO_DESTINATION", verified.DestinationRoute.LegType);
+        Assert.True(verified.DestinationRoute.Polyline.Count >= 2);
+
+        // 9. Driver arrives at Drop & completes delivery -> booking COMPLETED & MHE #12345 released
+        using var deliverReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/deliver");
+        deliverReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        deliverReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        deliverReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+        deliverReq.Content = JsonContent.Create(new
+        {
+            latitude = drop.Latitude,
+            longitude = drop.Longitude,
+            accuracyMeters = 5.0,
+            clientTimestampUtc = DateTimeOffset.UtcNow,
+            mheAssetId = asset12345.Id
+        });
+        var deliverResp = await client.SendAsync(deliverReq);
+        Assert.Equal(HttpStatusCode.OK, deliverResp.StatusCode);
+        var completed = await deliverResp.Content.ReadFromJsonAsync<DeliveryCompletionResponseDto>(JsonOpts);
+        Assert.Equal("COMPLETED", completed!.Status);
+    }
 }

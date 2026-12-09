@@ -537,6 +537,14 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
 
     void this.signalR.ensureConnected().catch(() => undefined);
 
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      void navigator.permissions.query({ name: 'geolocation' as PermissionName }).then((perm) => {
+        if (perm.state === 'granted' && this.gpsWatchStatus() === 'IDLE') {
+          this.startGpsWatch();
+        }
+      }).catch(() => undefined);
+    }
+
     this.subs.add(
       this.signalR.bookingStatusChanged$.subscribe((ev) => {
         if (ev.bookingId !== this.bookingId) return;
@@ -666,6 +674,8 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
             if (snap.driverLatitude != null && snap.driverLongitude != null && this.liveLat() == null) {
               this.liveLat.set(snap.driverLatitude);
               this.liveLon.set(snap.driverLongitude);
+              if (this.pingLat == null) this.pingLat = snap.driverLatitude;
+              if (this.pingLon == null) this.pingLon = snap.driverLongitude;
             }
           },
           error: () => undefined
@@ -673,7 +683,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.loading.set(false);
-        this.errorBanner.set(err?.error?.message || 'Unable to load booking details.');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Unable to load booking details.');
       }
     });
   }
@@ -794,7 +804,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.recalculatingRoute.set(false);
-        this.errorBanner.set(err?.error?.message || 'Unable to recalculate A* route (NO_VALID_ROUTE).');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Unable to recalculate A* route (NO_VALID_ROUTE).');
       }
     });
   }
@@ -819,7 +829,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.reportingIssue.set(false);
-        this.errorBanner.set(err?.error?.message || 'Unable to submit issue report.');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Unable to submit issue report.');
       }
     });
   }
@@ -888,7 +898,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.actionBusy.set(false);
-        this.errorBanner.set(err?.error?.message || 'Unable to start pickup route.');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Unable to start pickup route.');
       }
     });
   }
@@ -924,7 +934,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.actionBusy.set(false);
-          this.errorBanner.set(err?.error?.message || 'Pickup arrival rejected by backend geofence/GPS policy.');
+          this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Pickup arrival rejected by backend geofence/GPS policy.');
         }
       });
   }
@@ -982,7 +992,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
           if (err?.status === 423) {
             this.otpLocked.set(true);
           }
-          this.errorBanner.set(err?.error?.message || 'Pickup OTP verification failed.');
+          this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Pickup OTP verification failed.');
         }
       });
   }
@@ -1012,7 +1022,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.actionBusy.set(false);
-          this.errorBanner.set(err?.error?.message || 'Destination arrival failed geofence/GPS check.');
+          this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Destination arrival failed geofence/GPS check.');
         }
       });
   }
@@ -1050,7 +1060,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.actionBusy.set(false);
-          this.errorBanner.set(err?.error?.message || 'Delivery completion rejected.');
+          this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Delivery completion rejected.');
         }
       });
   }

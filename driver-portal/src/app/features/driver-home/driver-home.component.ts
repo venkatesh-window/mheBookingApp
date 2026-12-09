@@ -157,15 +157,27 @@ const REJECT_REASONS = [
 
             <div class="coord-box">
               <div class="coord-header">
-                <span class="field-label">Current Yard Position</span>
-                <button
-                  type="button"
-                  class="link-btn"
-                  (click)="sendQuickPositionUpdate()"
-                >
-                  Send GPS Ping
-                </button>
+                <span class="field-label">Current Yard Position (GPS: {{ gpsStatus() }})</span>
+                <div style="display:flex;gap:10px;align-items:center">
+                  <button
+                    type="button"
+                    class="link-btn"
+                    (click)="requestBrowserGpsLocation()"
+                  >
+                    Allow Browser GPS
+                  </button>
+                  <button
+                    type="button"
+                    class="link-btn"
+                    (click)="sendQuickPositionUpdate()"
+                  >
+                    Send GPS Ping
+                  </button>
+                </div>
               </div>
+              @if (gpsNotice()) {
+                <small class="help-text">{{ gpsNotice() }}</small>
+              }
               <div class="coord-inputs">
                 <label>
                   <span>Latitude</span>
@@ -816,6 +828,8 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
   readonly selectedRejectReason = signal<string>('BUSY_WITH_TASK');
   readonly errorBanner = signal<string | null>(null);
   readonly noticeBanner = signal<string | null>(null);
+  readonly gpsStatus = signal<'IDLE' | 'REQUESTING' | 'ALLOWED' | 'DENIED' | 'UNAVAILABLE'>('IDLE');
+  readonly gpsNotice = signal<string | null>(null);
   readonly showPilotFeedback = signal<boolean>(false);
 
   readonly feedbackCategories = [
@@ -838,6 +852,7 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
   pilotTitle = '';
   pilotDescription = '';
 
+  private offerFallbackTimer: ReturnType<typeof setInterval> | null = null;
   private readonly subs: Subscription[] = [];
 
   private lastDriverSelection = '';
@@ -858,6 +873,12 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
     this.initialized = true;
     void this.offlineQueue.refreshCount();
     this.refreshAll();
+
+    this.offerFallbackTimer = setInterval(() => {
+      if (this.store.browserOnline() && this.signalR.connectionState() !== 'connected') {
+        this.loadPendingOffers();
+      }
+    }, 5000);
 
     this.subs.push(
       this.signalR.newBookingRequest$.subscribe((offer) => {
@@ -882,7 +903,65 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.offerFallbackTimer) clearInterval(this.offerFallbackTimer);
     for (const s of this.subs) s.unsubscribe();
+  }
+
+  requestBrowserGpsLocation(): void {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      this.gpsStatus.set('UNAVAILABLE');
+      this.gpsNotice.set('Browser geolocation API is unavailable. Enter yard coordinates or verify browser settings.');
+      return;
+    }
+
+    this.gpsStatus.set('REQUESTING');
+    this.gpsNotice.set(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy ?? 0);
+        this.gpsStatus.set('ALLOWED');
+
+        const curLat = this.profile()?.currentLatitude;
+        const curLon = this.profile()?.currentLongitude;
+        if (curLat != null && curLon != null) {
+          const dMeters = this.haversineMeters(lat, lon, curLat, curLon);
+          if (dMeters > 5000) {
+            this.gpsNotice.set(
+              `Location allowed (${lat.toFixed(4)}, ${lon.toFixed(4)}, ±${acc}m) — ${(dMeters / 1000).toFixed(1)} km outside factory yard; keeping staged factory coordinates so dispatch continues matching.`
+            );
+            return;
+          }
+        }
+
+        this.manualLat = lat;
+        this.manualLon = lon;
+        this.gpsNotice.set(`Location allowed (${lat.toFixed(5)}, ${lon.toFixed(5)}, ±${acc}m) and synced.`);
+        void this.sendQuickPositionUpdate();
+      },
+      (err) => {
+        if (err.code === 1) {
+          this.gpsStatus.set('DENIED');
+          this.gpsNotice.set('Location permission denied. Allow location access in browser site settings.');
+        } else {
+          this.gpsStatus.set('UNAVAILABLE');
+          this.gpsNotice.set(`GPS unavailable: ${err.message}`);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  }
+
+  private haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const r = 6371000;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
   refreshAll(): void {
@@ -937,7 +1016,7 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.updatingStatus.set(false);
-        this.errorBanner.set(err?.error?.message || 'Failed to update driver availability.');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Failed to update driver availability.');
       }
     });
   }
@@ -984,7 +1063,7 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
       error: (err) => {
         this.actionBookingId.set(null);
         this.errorBanner.set(
-          err?.error?.message || 'Could not claim booking (it may have already been accepted by another driver).'
+          err?.error?.detail || err?.error?.message || 'Could not claim booking (it may have already been accepted by another driver).'
         );
         this.loadPendingOffers();
         this.loadProfile();
@@ -1013,7 +1092,7 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.actionBookingId.set(null);
-        this.errorBanner.set(err?.error?.message || 'Unable to reject offer.');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Unable to reject offer.');
       }
     });
   }

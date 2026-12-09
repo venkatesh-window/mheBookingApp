@@ -257,6 +257,10 @@ public sealed class DispatchRepository : IDispatchRepository
              AND (pc.expires_at IS NULL OR pc.expires_at > @utcNow)"
             : string.Empty;
 
+        var capacityFilter = booking.RequiredCapacityKg.HasValue
+            ? "AND ma.capacity_kg >= @reqCap"
+            : string.Empty;
+
         var sql = $@"
             SELECT d.id AS driver_id,
                    d.driver_code,
@@ -297,7 +301,7 @@ public sealed class DispatchRepository : IDispatchRepository
                         AND ma.mhe_type_id = @mheTypeId
                         AND ma.operational_status = 'OPERATIONAL'
                         AND ma.current_booking_id IS NULL
-                        AND (@reqCap IS NULL OR ma.capacity_kg >= @reqCap)
+                        {capacityFilter}
                   )
                   OR EXISTS (
                       SELECT 1 FROM mhe_assets ma
@@ -306,7 +310,7 @@ public sealed class DispatchRepository : IDispatchRepository
                         AND ma.operational_status = 'OPERATIONAL'
                         AND ma.availability_status = 'AVAILABLE'
                         AND ma.current_booking_id IS NULL
-                        AND (@reqCap IS NULL OR ma.capacity_kg >= @reqCap)
+                        {capacityFilter}
                   )
               )
               AND NOT EXISTS (
@@ -335,7 +339,13 @@ public sealed class DispatchRepository : IDispatchRepository
         cmd.Parameters.AddWithValue("@maxLat", bbox.MaxLat);
         cmd.Parameters.AddWithValue("@minLon", bbox.MinLon);
         cmd.Parameters.AddWithValue("@maxLon", bbox.MaxLon);
-        cmd.Parameters.AddWithValue("@reqCap", booking.RequiredCapacityKg.HasValue ? booking.RequiredCapacityKg.Value : DBNull.Value);
+        if (booking.RequiredCapacityKg.HasValue)
+        {
+            cmd.Parameters.Add(new NpgsqlParameter("@reqCap", NpgsqlTypes.NpgsqlDbType.Numeric)
+            {
+                Value = booking.RequiredCapacityKg.Value
+            });
+        }
 
         var candidates = new List<EligibleDriverCandidate>();
         var seenDrivers = new HashSet<Guid>();
@@ -566,21 +576,40 @@ public sealed class AtomicBookingAcceptanceRepository : IAtomicBookingAcceptance
 
             if (allocatedAsset is null)
             {
-                var reqCap = booking.RequiredCapacityKg;
-                allocatedAsset = await _db.MheAssets
-                    .FromSqlInterpolated($@"
-                        SELECT * FROM mhe_assets
-                        WHERE factory_id = {factoryId}
-                          AND mhe_type_id = {booking.MheTypeId}
-                          AND operational_status = 'OPERATIONAL'
-                          AND availability_status = 'AVAILABLE'
-                          AND current_booking_id IS NULL
-                          AND ({reqCap} IS NULL OR capacity_kg >= {reqCap})
-                        ORDER BY id
-                        FOR UPDATE SKIP LOCKED
-                        LIMIT 1")
-                    .IgnoreQueryFilters()
-                    .FirstOrDefaultAsync(ct);
+                if (booking.RequiredCapacityKg.HasValue)
+                {
+                    var reqCap = booking.RequiredCapacityKg.Value;
+                    allocatedAsset = await _db.MheAssets
+                        .FromSqlInterpolated($@"
+                            SELECT * FROM mhe_assets
+                            WHERE factory_id = {factoryId}
+                              AND mhe_type_id = {booking.MheTypeId}
+                              AND operational_status = 'OPERATIONAL'
+                              AND availability_status = 'AVAILABLE'
+                              AND current_booking_id IS NULL
+                              AND capacity_kg >= {reqCap}
+                            ORDER BY id
+                            FOR UPDATE SKIP LOCKED
+                            LIMIT 1")
+                        .IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(ct);
+                }
+                else
+                {
+                    allocatedAsset = await _db.MheAssets
+                        .FromSqlInterpolated($@"
+                            SELECT * FROM mhe_assets
+                            WHERE factory_id = {factoryId}
+                              AND mhe_type_id = {booking.MheTypeId}
+                              AND operational_status = 'OPERATIONAL'
+                              AND availability_status = 'AVAILABLE'
+                              AND current_booking_id IS NULL
+                            ORDER BY id
+                            FOR UPDATE SKIP LOCKED
+                            LIMIT 1")
+                        .IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(ct);
+                }
             }
 
             if (allocatedAsset is null)

@@ -121,6 +121,7 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.renderEndpointLayers();
     this.renderRouteLayer(true);
     this.updateDriverMarker();
+    setTimeout(() => this.map?.invalidateSize(), 60);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -133,7 +134,7 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       changes['locations']
     );
     if (staticChanged) {
-      const recenter = Boolean(changes['centerLat'] || changes['centerLon']);
+      const recenter = Boolean(changes['centerLat'] || changes['centerLon'] || changes['locations']);
       this.renderStaticLayers(recenter);
     }
 
@@ -148,6 +149,8 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (changes['driverPosition'] || changes['driverHeadingDeg']) {
       this.updateDriverMarker();
     }
+
+    setTimeout(() => this.map?.invalidateSize(), 30);
   }
 
   ngOnDestroy(): void {
@@ -161,11 +164,11 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!this.map) return;
     this.staticLayer.clearLayers();
 
-    if (recenter) {
+    if (recenter && (this.centerLat !== 0 || this.centerLon !== 0)) {
       this.map.setView([this.centerLat, this.centerLon], 16);
     }
 
-    if (this.geofenceRadiusMeters > 0) {
+    if (this.geofenceRadiusMeters > 0 && (this.centerLat !== 0 || this.centerLon !== 0)) {
       L.circle([this.centerLat, this.centerLon], {
         radius: this.geofenceRadiusMeters,
         color: '#434d59',
@@ -176,7 +179,9 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       }).addTo(this.staticLayer);
     }
 
+    const locPoints: L.LatLngTuple[] = [];
     for (const loc of this.locations) {
+      locPoints.push([loc.latitude, loc.longitude]);
       const marker = L.circleMarker([loc.latitude, loc.longitude], {
         radius: 6,
         color: '#11161c',
@@ -188,12 +193,18 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       marker.on('click', () => this.stationClicked.emit(loc));
       marker.addTo(this.staticLayer);
     }
+
+    if (recenter && locPoints.length > 1 && !this.route?.isAvailable) {
+      this.map.fitBounds(L.latLngBounds(locPoints).pad(0.25));
+    }
   }
 
   private renderEndpointLayers(): void {
     this.endpointsLayer.clearLayers();
+    const fitPts: L.LatLngTuple[] = [];
 
     if (this.pickup) {
+      fitPts.push([this.pickup.latitude, this.pickup.longitude]);
       L.circleMarker([this.pickup.latitude, this.pickup.longitude], {
         radius: 9,
         color: '#137333',
@@ -216,6 +227,7 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     }
 
     if (this.drop) {
+      fitPts.push([this.drop.latitude, this.drop.longitude]);
       L.circleMarker([this.drop.latitude, this.drop.longitude], {
         radius: 9,
         color: '#b3261e',
@@ -225,6 +237,10 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       })
         .bindTooltip(`Drop: ${this.drop.label}`, { permanent: false })
         .addTo(this.endpointsLayer);
+    }
+
+    if (this.map && fitPts.length >= 2 && !this.route?.isAvailable) {
+      this.map.fitBounds(L.latLngBounds(fitPts).pad(0.25));
     }
   }
 

@@ -112,6 +112,29 @@ import { LocationComboboxComponent } from '../../shared/components/location-comb
         <form class="cat-card panel-pad rail-form" [formGroup]="form" (ngSubmit)="submitBooking()">
           <h2 class="rail-title">Dispatch Details</h2>
 
+          <div class="gps-row">
+            <button
+              type="button"
+              class="mode-btn"
+              [disabled]="gpsStatus() === 'REQUESTING'"
+              (click)="requestBrowserLocation()">
+              {{ gpsStatus() === 'REQUESTING' ? 'Locating GPS...' : 'Allow / Use My GPS' }}
+            </button>
+            <span class="gps-badge" [class.ok]="gpsStatus() === 'ALLOWED'" [class.warn]="gpsStatus() === 'DENIED' || gpsStatus() === 'UNAVAILABLE'">
+              Location: {{ gpsStatus() }}
+            </span>
+          </div>
+          @if (gpsMessage()) {
+            <div class="policy-note">
+              <span>{{ gpsMessage() }}</span>
+              @if (nearestSuggestedPickup(); as np) {
+                <button type="button" class="snap-btn" (click)="setPickupFromLocation(np)">
+                  Select {{ np.name }}
+                </button>
+              }
+            </div>
+          }
+
           <app-location-combobox
             label="Pickup Location"
             placeholder="Choose pickup bay or click map..."
@@ -123,6 +146,29 @@ import { LocationComboboxComponent } from '../../shared/components/location-comb
           @if (selectedPickup() && !selectedPickup()!.factoryLocationId) {
             <div class="coord-chip">
               Map Point: {{ selectedPickup()!.latitude.toFixed(5) }}, {{ selectedPickup()!.longitude.toFixed(5) }}
+            </div>
+          }
+
+          <div class="gps-row">
+            <button
+              type="button"
+              class="mode-btn"
+              [disabled]="gpsStatus() === 'REQUESTING'"
+              (click)="requestBrowserLocation()">
+              {{ gpsStatus() === 'REQUESTING' ? 'Locating GPS...' : 'Allow / Use My GPS' }}
+            </button>
+            <span class="gps-badge" [class.ok]="gpsStatus() === 'ALLOWED'" [class.warn]="gpsStatus() === 'DENIED' || gpsStatus() === 'UNAVAILABLE'">
+              Location: {{ gpsStatus() }}
+            </span>
+          </div>
+          @if (gpsMessage()) {
+            <div class="policy-note">
+              <span>{{ gpsMessage() }}</span>
+              @if (nearestSuggestedPickup(); as np) {
+                <button type="button" class="snap-btn" (click)="setPickupFromLocation(np)">
+                  Select {{ np.name }}
+                </button>
+              }
             </div>
           }
 
@@ -546,6 +592,38 @@ import { LocationComboboxComponent } from '../../shared/components/location-comb
       background: var(--bg-muted);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-sm);
+      display: grid;
+      gap: 6px;
+    }
+
+    .gps-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .gps-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--bg-muted);
+      color: var(--ink-secondary);
+      &.ok { background: var(--status-ok-bg); color: var(--status-ok); }
+      &.warn { background: var(--status-danger-bg); color: var(--status-danger); }
+    }
+
+    .snap-btn {
+      justify-self: start;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
     }
 
     .state-box {
@@ -573,6 +651,9 @@ export class HomeBookingComponent implements OnInit {
   readonly mheTypes = signal<MheTypeSummary[]>([]);
   readonly loadingCatalog = signal<boolean>(true);
   readonly mapMode = signal<'view' | 'pick-pickup' | 'pick-drop'>('view');
+  readonly gpsStatus = signal<'IDLE' | 'REQUESTING' | 'ALLOWED' | 'DENIED' | 'UNAVAILABLE'>('IDLE');
+  readonly gpsMessage = signal<string | null>(null);
+  readonly nearestSuggestedPickup = signal<FactoryLocation | null>(null);
 
   readonly selectedPickup = signal<BookingLocationInput | null>(null);
   readonly selectedDrop = signal<BookingLocationInput | null>(null);
@@ -615,6 +696,8 @@ export class HomeBookingComponent implements OnInit {
         this.selectedPickup.set(null);
         this.selectedDrop.set(null);
         this.selectedMheId.set(null);
+        this.gpsMessage.set(null);
+        this.nearestSuggestedPickup.set(null);
         this.loadFactoryData();
       }
     });
@@ -717,6 +800,87 @@ export class HomeBookingComponent implements OnInit {
 
   selectMhe(item: MheTypeSummary): void {
     this.selectedMheId.set(item.id);
+  }
+
+  requestBrowserLocation(): void {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      this.gpsStatus.set('UNAVAILABLE');
+      this.gpsMessage.set('Browser geolocation API is unavailable. Select a pickup bay or click on the factory map.');
+      return;
+    }
+
+    this.gpsStatus.set('REQUESTING');
+    this.gpsMessage.set(null);
+    this.nearestSuggestedPickup.set(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy ?? 0);
+        this.gpsStatus.set('ALLOWED');
+
+        const fac = this.store.factory();
+        if (!fac) {
+          this.gpsMessage.set(`Location allowed (${lat.toFixed(5)}, ${lon.toFixed(5)}, ±${acc}m).`);
+          return;
+        }
+
+        const distMeters = this.haversineMeters(lat, lon, fac.centerLatitude, fac.centerLongitude);
+        const nearest = this.findNearestPickup(lat, lon);
+        this.nearestSuggestedPickup.set(nearest);
+
+        if (distMeters <= fac.geofenceRadiusMeters) {
+          this.selectedPickup.set({
+            factoryLocationId: null,
+            label: `My GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
+            latitude: lat,
+            longitude: lon
+          });
+          this.gpsMessage.set(`Location allowed inside ${fac.factoryName} (${Math.round(distMeters)}m from center, ±${acc}m). Pickup updated.`);
+        } else {
+          this.gpsMessage.set(
+            `Location allowed (${lat.toFixed(4)}, ${lon.toFixed(4)}, ±${acc}m), which is ${(distMeters / 1000).toFixed(1)} km outside ${fac.factoryName} geofence. Pick a factory dock below.`
+          );
+        }
+      },
+      (err) => {
+        if (err.code === 1) {
+          this.gpsStatus.set('DENIED');
+          this.gpsMessage.set('Location permission denied in browser. Allow location access in browser site settings or pick a bay below.');
+        } else {
+          this.gpsStatus.set('UNAVAILABLE');
+          this.gpsMessage.set(`Unable to acquire browser GPS: ${err.message}`);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  }
+
+  private findNearestPickup(lat: number, lon: number): FactoryLocation | null {
+    const candidates = this.pickupLocations();
+    if (candidates.length === 0) return null;
+    let best = candidates[0];
+    let bestDist = this.haversineMeters(lat, lon, best.latitude, best.longitude);
+    for (let i = 1; i < candidates.length; i++) {
+      const d = this.haversineMeters(lat, lon, candidates[i].latitude, candidates[i].longitude);
+      if (d < bestDist) {
+        best = candidates[i];
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  private haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const r = 6371000;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
   setBookingType(type: BookingType): void {

@@ -12,7 +12,7 @@ public sealed record CreateBookingRequestDto(
     string BookingType,
     DateTimeOffset? ScheduledStartAt,
     int EstimatedDurationMinutes,
-    string RequestedStationLabel,
+    string? RequestedStationLabel,
     BookingLocationInputDto Pickup,
     BookingLocationInputDto Drop,
     string? Notes);
@@ -77,7 +77,7 @@ public sealed record BookingResponseDto(
     string MheTypeCode,
     string MheTypeName,
     decimal? RequiredCapacityKg,
-    string RequestedStationLabel,
+    string? RequestedStationLabel,
     int DispatchAttemptNumber,
     int CurrentSearchRadiusMeters,
     int MaxSearchRadiusMeters,

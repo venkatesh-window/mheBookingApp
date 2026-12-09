@@ -24,6 +24,7 @@ export class DriverSignalRService implements OnDestroy {
   private readonly store = inject(DriverContextStore);
   private readonly offlineQueue = inject(OfflineGpsQueueService);
   private connection: signalR.HubConnection | null = null;
+  private connectInFlight: Promise<void> | null = null;
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 
   readonly connectionState = signal<DriverHubState>('disconnected');
@@ -51,6 +52,11 @@ export class DriverSignalRService implements OnDestroy {
       return;
     }
 
+    if (this.connectInFlight) {
+      await this.connectInFlight;
+      return;
+    }
+
     const hubQuery = !token && factoryId && driverId
       ? `?factoryId=${encodeURIComponent(factoryId)}&driverId=${encodeURIComponent(driverId)}`
       : '';
@@ -69,9 +75,20 @@ export class DriverSignalRService implements OnDestroy {
 
     if (this.connection.state === signalR.HubConnectionState.Disconnected) {
       this.connectionState.set('connecting');
-      await this.connection.start();
-      this.connectionState.set('connected');
-      this.startHeartbeatLoop();
+      const conn = this.connection;
+      this.connectInFlight = (async () => {
+        try {
+          await conn.start();
+          this.connectionState.set('connected');
+          this.startHeartbeatLoop();
+        } catch (err) {
+          this.connectionState.set('disconnected');
+          throw err;
+        } finally {
+          this.connectInFlight = null;
+        }
+      })();
+      await this.connectInFlight;
     }
   }
 

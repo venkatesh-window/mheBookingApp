@@ -380,7 +380,15 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.countdownTimer = setInterval(() => this.updateCountdownDisplay(), 1000);
+    let pollTick = 0;
+    this.countdownTimer = setInterval(() => {
+      this.updateCountdownDisplay();
+      pollTick++;
+      const b = this.booking();
+      if (pollTick % 5 === 0 && b && (b.status === 'SEARCHING_FOR_DRIVER' || b.status === 'CREATED') && this.signalr.connectionState() !== 'connected') {
+        this.loadBooking(id);
+      }
+    }, 1000);
   }
 
   ngOnDestroy(): void {
