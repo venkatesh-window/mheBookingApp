@@ -1,5 +1,5 @@
 import { CommonModule, DecimalPipe } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { AdminApiService } from '../../core/api/admin-api.service';
@@ -38,6 +38,16 @@ import { OperationsMapComponent } from '../../shared/components/operations-map.c
           <span>{{ toast.title }} — {{ toast.message }}</span>
           <a routerLink="/alerts" class="btn btn-secondary">Inspect Alert Queue</a>
         </div>
+      }
+
+      @if (!summary() && !store.activeFactoryId()) {
+        <section class="cat-card panel">
+          <h2>No Factory Configured Yet</h2>
+          <p class="sub">Your database is currently empty. Create your first factory and add MHE equipment, roads, and drivers in Fleet &amp; Roads.</p>
+          <div>
+            <a routerLink="/fleet" class="btn btn-primary">Go to Fleet &amp; Roads -> Create Factory</a>
+          </div>
+        </section>
       }
 
       @if (summary(); as s) {
@@ -145,7 +155,7 @@ import { OperationsMapComponent } from '../../shared/components/operations-map.c
 })
 export class DashboardOverviewComponent implements OnInit, OnDestroy {
   private readonly api = inject(AdminApiService);
-  private readonly store = inject(AdminAuthStore);
+  readonly store = inject(AdminAuthStore);
   readonly signalr = inject(AdminSignalRService);
 
   readonly summary = signal<AdminDashboardSummary | null>(null);
@@ -154,6 +164,16 @@ export class DashboardOverviewComponent implements OnInit, OnDestroy {
   readonly liveAlertToast = signal<OperationalAlert | null>(null);
 
   private readonly subs = new Subscription();
+
+  constructor() {
+    effect(() => {
+      const fid = this.store.activeFactoryId();
+      if (fid) {
+        this.refreshAll();
+        void this.signalr.ensureConnected();
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.refreshAll();

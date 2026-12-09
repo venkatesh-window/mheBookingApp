@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -840,7 +840,22 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
 
   private readonly subs: Subscription[] = [];
 
+  private lastDriverSelection = '';
+  private initialized = false;
+
+  constructor() {
+    effect(() => {
+      const did = this.store.selectedDriverId();
+      if (this.initialized && did && did !== this.lastDriverSelection) {
+        this.lastDriverSelection = did;
+        this.refreshAll();
+      }
+    });
+  }
+
   ngOnInit(): void {
+    this.lastDriverSelection = this.store.selectedDriverId();
+    this.initialized = true;
     void this.offlineQueue.refreshCount();
     this.refreshAll();
 
@@ -882,15 +897,17 @@ export class DriverHomeComponent implements OnInit, OnDestroy {
   private loadProfile(): void {
     this.api.getProfile().subscribe({
       next: (p) => {
+        this.lastDriverSelection = p.driverId;
         this.profile.set(p);
         this.store.setProfile(p);
         this.manualLat = p.currentLatitude ?? this.manualLat;
         this.manualLon = p.currentLongitude ?? this.manualLon;
         this.loading.set(false);
+        void this.signalR.ensureConnected().catch(() => undefined);
       },
       error: (err) => {
         this.loading.set(false);
-        this.errorBanner.set(err?.error?.message || 'Unable to load driver profile from backend.');
+        this.errorBanner.set(err?.error?.detail || err?.error?.message || 'Unable to load driver profile from backend.');
       }
     });
   }

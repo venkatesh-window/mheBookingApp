@@ -14,17 +14,22 @@ describe('User Portal AppComponent', () => {
     }).compileComponents();
   });
 
-  it('should render without a username/password login screen when unprovisioned', () => {
+  it('should open directly in no-auth mode without any login or context token gate', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('Equipment Request Portal');
-    expect(compiled.textContent).toContain('Provisioned Factory Context Required');
+    expect(compiled.textContent).not.toContain('Provisioned Factory Context Required');
     expect(compiled.querySelector('input[type="password"]')).toBeNull();
   });
 
-  it('should persist and clear provisioned context token in FactoryContextStore', () => {
+  it('should support re-enabling provisioned context gate when authRequired is enabled', () => {
     const store = TestBed.inject(FactoryContextStore);
+    store.setAuthRequired(true);
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Provisioned Factory Context Required');
+
     store.setProvisionedToken('signed-demo-token');
     expect(store.isProvisioned()).toBeTrue();
     store.clearContext();

@@ -1,6 +1,6 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
-import { AdminRole } from '../models/admin.models';
+import { AdminFactory, AdminRole } from '../models/admin.models';
 
 interface DecodedTokenClaims {
   factoryId?: string;
@@ -15,6 +15,7 @@ declare global {
       contextToken?: string;
       apiBaseUrl?: string;
       hubBaseUrl?: string;
+      authRequired?: boolean;
     };
   }
 }
@@ -29,24 +30,30 @@ const ADMIN_ROLE_ORDINALS: Record<number, AdminRole> = {
 
 @Injectable({ providedIn: 'root' })
 export class AdminAuthStore {
+  private readonly _authRequired = signal<boolean>(
+    window.__MHE_ADMIN_CONFIG__?.authRequired ?? environment.authRequired ?? false
+  );
   private readonly _token = signal<string>(this.loadInitialToken());
   private readonly _bootstrapKey = signal<string>(this.loadInitialBootstrapKey());
   private readonly _selectedFactoryId = signal<string>('');
+  private readonly _factories = signal<AdminFactory[]>([]);
   private readonly _error = signal<string | null>(null);
 
+  readonly authRequired = this._authRequired.asReadonly();
   readonly token = this._token.asReadonly();
   readonly bootstrapKey = this._bootstrapKey.asReadonly();
   readonly selectedFactoryId = this._selectedFactoryId.asReadonly();
+  readonly factories = this._factories.asReadonly();
   readonly error = this._error.asReadonly();
   readonly apiBaseUrl = computed(() => window.__MHE_ADMIN_CONFIG__?.apiBaseUrl || environment.apiBaseUrl);
   readonly hubBaseUrl = computed(() => window.__MHE_ADMIN_CONFIG__?.hubBaseUrl || environment.hubBaseUrl);
 
   readonly isAuthenticated = computed(() =>
-    this._token().trim().length > 0 || this._bootstrapKey().trim().length > 0
+    !this._authRequired() || this._token().trim().length > 0 || this._bootstrapKey().trim().length > 0
   );
 
   readonly isBootstrapSuperAdmin = computed(() =>
-    this._token().trim().length === 0 && this._bootstrapKey().trim().length > 0
+    this._token().trim().length === 0 && (!this._authRequired() || this._bootstrapKey().trim().length > 0)
   );
 
   readonly decodedClaims = computed<DecodedTokenClaims | null>(() => {
@@ -133,6 +140,17 @@ export class AdminAuthStore {
 
   setSelectedFactoryId(factoryId: string): void {
     this._selectedFactoryId.set(factoryId.trim());
+  }
+
+  setFactories(list: AdminFactory[]): void {
+    this._factories.set(list);
+    if (list.length > 0 && !this.activeFactoryId()) {
+      this._selectedFactoryId.set(list[0].id);
+    }
+  }
+
+  setAuthRequired(value: boolean): void {
+    this._authRequired.set(value);
   }
 
   setError(msg: string | null): void {

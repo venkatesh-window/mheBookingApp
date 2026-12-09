@@ -28,15 +28,18 @@ export class AdminSignalRService implements OnDestroy {
 
   async ensureConnected(): Promise<void> {
     const token = this.store.token();
-    if (!token) return; // TrackingHub uses FactoryAdmin provisioned Bearer context
+    const factoryId = this.store.activeFactoryId();
+    if (this.store.authRequired() && !token) return;
+    if (!token && !factoryId) return;
 
     if (this.connection?.state === signalR.HubConnectionState.Connected) return;
 
     const hubBase = this.store.hubBaseUrl();
+    const hubQuery = !token && factoryId ? `?factoryId=${encodeURIComponent(factoryId)}` : '';
 
     if (!this.connection) {
       this.connection = new signalR.HubConnectionBuilder()
-        .withUrl(`${hubBase}/tracking`, { accessTokenFactory: () => this.store.token() })
+        .withUrl(`${hubBase}/tracking${hubQuery}`, token ? { accessTokenFactory: () => this.store.token() } : {})
         .withAutomaticReconnect([0, 2000, 5000, 10000])
         .configureLogging(signalR.LogLevel.Warning)
         .build();

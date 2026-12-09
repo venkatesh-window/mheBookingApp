@@ -30,6 +30,18 @@ export class UserPortalApiService {
     return this.http.get<FactoryContext>(`${this.baseUrl}/factory/context`);
   }
 
+  getOpenBootstrap(factoryId?: string): Observable<{
+    authRequired: boolean;
+    factories: Array<{ id: string; code: string; name: string }>;
+  }> {
+    let params = new HttpParams();
+    if (factoryId) params = params.set('factoryId', factoryId);
+    return this.http.get<{
+      authRequired: boolean;
+      factories: Array<{ id: string; code: string; name: string }>;
+    }>(`${this.baseUrl}/open/bootstrap`, { params });
+  }
+
   getFactoryLocations(search?: string, role?: 'PICKUP' | 'DROP'): Observable<FactoryLocation[]> {
     let params = new HttpParams();
     if (search && search.trim()) params = params.set('search', search.trim());

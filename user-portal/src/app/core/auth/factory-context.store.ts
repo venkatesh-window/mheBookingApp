@@ -8,25 +8,40 @@ declare global {
       contextToken?: string;
       apiBaseUrl?: string;
       hubBaseUrl?: string;
+      authRequired?: boolean;
     };
   }
 }
 
+export interface OpenFactorySummary {
+  id: string;
+  code: string;
+  name: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class FactoryContextStore {
+  private readonly _authRequired = signal<boolean>(
+    window.__MHE_PORTAL_CONFIG__?.authRequired ?? environment.authRequired ?? false
+  );
   private readonly _token = signal<string>(this.resolveInitialToken());
+  private readonly _selectedFactoryId = signal<string>(this.resolveInitialFactoryId());
+  private readonly _availableFactories = signal<OpenFactorySummary[]>([]);
   private readonly _factory = signal<FactoryContext | null>(null);
   private readonly _loading = signal<boolean>(false);
   private readonly _error = signal<string | null>(null);
   private readonly _browserOnline = signal<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
+  readonly authRequired = this._authRequired.asReadonly();
   readonly token = this._token.asReadonly();
+  readonly selectedFactoryId = this._selectedFactoryId.asReadonly();
+  readonly availableFactories = this._availableFactories.asReadonly();
   readonly factory = this._factory.asReadonly();
   readonly loading = this._loading.asReadonly();
   readonly error = this._error.asReadonly();
   readonly browserOnline = this._browserOnline.asReadonly();
 
-  readonly isProvisioned = computed(() => this._token().trim().length > 0);
+  readonly isProvisioned = computed(() => !this._authRequired() || this._token().trim().length > 0);
   readonly apiBaseUrl = computed(() => window.__MHE_PORTAL_CONFIG__?.apiBaseUrl || environment.apiBaseUrl);
   readonly hubBaseUrl = computed(() => window.__MHE_PORTAL_CONFIG__?.hubBaseUrl || environment.hubBaseUrl);
 
@@ -54,7 +69,32 @@ export class FactoryContextStore {
 
   setFactoryContext(ctx: FactoryContext): void {
     this._factory.set(ctx);
+    this._selectedFactoryId.set(ctx.factoryId);
     this._error.set(null);
+  }
+
+  setAvailableFactories(factories: OpenFactorySummary[]): void {
+    this._availableFactories.set(factories);
+    if (factories.length > 0 && !this._selectedFactoryId()) {
+      this._selectedFactoryId.set(factories[0].id);
+    }
+  }
+
+  setSelectedFactoryId(factoryId: string): void {
+    const clean = factoryId.trim();
+    this._selectedFactoryId.set(clean);
+    this._factory.set(null);
+    this._error.set(null);
+    try {
+      if (clean) localStorage.setItem('cat_mhe_user_factory_id', clean);
+      else localStorage.removeItem('cat_mhe_user_factory_id');
+    } catch {
+      // Storage unavailable
+    }
+  }
+
+  setAuthRequired(value: boolean): void {
+    this._authRequired.set(value);
   }
 
   setLoading(value: boolean): void {
@@ -68,6 +108,28 @@ export class FactoryContextStore {
   clearContext(): void {
     this._factory.set(null);
     this.setProvisionedToken('');
+  }
+
+  private resolveInitialFactoryId(): string {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get('factoryId');
+      if (fromUrl && fromUrl.trim().length > 0) {
+        const clean = fromUrl.trim();
+        try {
+          localStorage.setItem('cat_mhe_user_factory_id', clean);
+        } catch {
+          // Ignore storage error
+        }
+        return clean;
+      }
+      try {
+        return localStorage.getItem('cat_mhe_user_factory_id')?.trim() ?? '';
+      } catch {
+        return '';
+      }
+    }
+    return '';
   }
 
   private resolveInitialToken(): string {

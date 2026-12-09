@@ -1,7 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterOutlet } from '@angular/router';
+import { DriverPortalApiService } from './core/api/driver-portal-api.service';
 import { DriverContextStore } from './core/auth/driver-context.store';
+import { DriverSignalRService } from './core/realtime/driver-signalr.service';
 import { DriverIconComponent } from './shared/components/driver-icon.component';
 
 @Component({
@@ -23,16 +25,30 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
           </a>
 
           <div class="context-meta">
+            @if (!store.authRequired() && store.availableDrivers().length > 1) {
+              @for (d of store.availableDrivers(); track d.driverId) {
+                <button
+                  type="button"
+                  class="driver-switch-pill"
+                  [class.is-active]="store.selectedDriverId() === d.driverId"
+                  (click)="selectDriver(d.driverId)">
+                  {{ d.driverCode }}
+                </button>
+              }
+            }
+
             @if (store.profile(); as p) {
               <span class="meta-pill">{{ p.factoryName }}</span>
               <span class="meta-pill accent">{{ p.driverCode }} · {{ p.availabilityStatus }}</span>
+            } @else if (!store.authRequired()) {
+              <span class="meta-pill">Open Access Mode</span>
             } @else if (store.isProvisioned()) {
               <span class="meta-pill">Device Context Loaded</span>
             } @else {
               <span class="meta-pill warn">Device Context Unprovisioned</span>
             }
 
-            @if (store.isProvisioned()) {
+            @if (store.authRequired() && store.isProvisioned()) {
               <button type="button" class="clear-btn" (click)="store.clear()">Switch Device Token</button>
             }
           </div>
@@ -47,7 +63,7 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
           </div>
         }
 
-        @if (!store.isProvisioned()) {
+        @if (store.authRequired() && !store.isProvisioned()) {
           <section class="cat-card provisioning-panel" aria-label="Provisioned driver device setup">
             <div class="prov-header">
               <app-driver-icon name="shield" [size]="22" />
@@ -175,6 +191,23 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
       cursor: pointer;
     }
 
+    .driver-switch-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: transparent;
+      border: 1px solid #48586c;
+      color: #d6dde6;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+
+      &.is-active {
+        background: var(--accent-primary);
+        border-color: var(--accent-primary);
+        color: #11161c;
+      }
+    }
+
     .main-wrap {
       flex: 1;
       width: 100%;
@@ -248,10 +281,26 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
     }
   `]
 })
-export class AppComponent {
+export class AppComponent implements OnInit {
+  private readonly api = inject(DriverPortalApiService);
+  private readonly signalR = inject(DriverSignalRService);
   readonly store = inject(DriverContextStore);
   readonly title = signal('Caterpillar MHE Driver Portal');
   tokenDraft = '';
+
+  ngOnInit(): void {
+    if (!this.store.authRequired()) {
+      this.api.getOpenBootstrap(this.store.selectedFactoryId() || undefined).subscribe({
+        next: (boot) => this.store.setOpenCatalog(boot.factories, boot.drivers),
+        error: () => undefined
+      });
+    }
+  }
+
+  async selectDriver(driverId: string): Promise<void> {
+    this.store.setSelectedDriverId(driverId);
+    await this.signalR.disconnect();
+  }
 
   applyToken(): void {
     const trimmed = this.tokenDraft.trim();

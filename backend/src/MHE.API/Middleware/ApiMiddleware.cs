@@ -2,12 +2,14 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MHE.Application.Common;
 using MHE.Application.Modules.Factories;
 using MHE.Application.Modules.Integrations;
 using MHE.Domain.Common;
 using MHE.Domain.Enums;
+using MHE.Infrastructure.Persistence;
 using MHE.Infrastructure.Security;
 
 namespace MHE.API.Middleware;
@@ -102,13 +104,15 @@ public sealed class FactoryContextAuthorizationMiddleware
         IAuditLogger auditLogger,
         IOptions<ContextAuthOptions> authOptions,
         IOptions<EnterpriseAuthOptions> enterpriseAuthOptions,
-        IEnterpriseIdentityService enterpriseIdentityService)
+        IEnterpriseIdentityService enterpriseIdentityService,
+        MheDbContext db)
     {
         var path = context.Request.Path.Value ?? string.Empty;
 
-        // Public health, OpenAPI UI, and enterprise auth status/exchange entrypoints
+        // Public health, OpenAPI UI, open bootstrap metadata, and enterprise auth status/exchange entrypoints
         if (path.StartsWith("/health", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/v1/open/bootstrap", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/auth/enterprise/status", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/v1/auth/enterprise/exchange", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/", StringComparison.OrdinalIgnoreCase))
@@ -145,6 +149,14 @@ public sealed class FactoryContextAuthorizationMiddleware
         var rawToken = ExtractToken(context);
         if (string.IsNullOrWhiteSpace(rawToken))
         {
+            if (!authOptions.Value.RequireAuthentication)
+            {
+                var proceeded = await TryResolveOpenAccessContextAsync(context, path, isAdminEndpoint, db, currentContext);
+                if (!proceeded) return;
+                await _next(context);
+                return;
+            }
+
             await WriteUnauthorizedAsync(context, "MISSING_FACTORY_CONTEXT_TOKEN", "A provisioned factory-context token is required.");
             return;
         }
@@ -160,6 +172,14 @@ public sealed class FactoryContextAuthorizationMiddleware
                     currentContext,
                     auditLogger,
                     enterpriseIdentityService);
+                return;
+            }
+
+            if (!authOptions.Value.RequireAuthentication)
+            {
+                var proceeded = await TryResolveOpenAccessContextAsync(context, path, isAdminEndpoint, db, currentContext);
+                if (!proceeded) return;
+                await _next(context);
                 return;
             }
 
@@ -388,6 +408,138 @@ public sealed class FactoryContextAuthorizationMiddleware
             claims.Add(new("admin_role", adminRole.Value.ToString()));
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "ProvisionedFactoryContext"));
+    }
+
+    private static async Task<bool> TryResolveOpenAccessContextAsync(
+        HttpContext context,
+        string path,
+        bool isAdminEndpoint,
+        MheDbContext db,
+        CurrentFactoryContext currentContext)
+    {
+        var roleHeader = context.Request.Headers["X-Portal-Role"].FirstOrDefault()
+            ?? context.Request.Query["portalRole"].FirstOrDefault();
+
+        var isHub = path.StartsWith("/hubs", StringComparison.OrdinalIgnoreCase);
+        ContextType effectiveType;
+        if (isAdminEndpoint || path.StartsWith("/hubs/tracking", StringComparison.OrdinalIgnoreCase) || string.Equals(roleHeader, "FACTORY_ADMIN", StringComparison.OrdinalIgnoreCase))
+        {
+            effectiveType = ContextType.FactoryAdmin;
+        }
+        else if (path.StartsWith("/api/v1/driver", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/hubs/driver", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/tracking/location", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(roleHeader, "DRIVER_PORTAL", StringComparison.OrdinalIgnoreCase))
+        {
+            effectiveType = ContextType.DriverPortal;
+        }
+        else
+        {
+            effectiveType = ContextType.UserPortal;
+        }
+
+        var rawFactoryId = context.Request.Headers["X-Factory-Id"].FirstOrDefault()
+            ?? context.Request.Query["factoryId"].FirstOrDefault();
+
+        Guid resolvedFactoryId = Guid.Empty;
+        if (Guid.TryParse(rawFactoryId, out var requestedFactoryId) && requestedFactoryId != Guid.Empty)
+        {
+            var exists = await db.Factories
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(f => f.Id == requestedFactoryId && f.IsActive, context.RequestAborted);
+            if (exists) resolvedFactoryId = requestedFactoryId;
+        }
+
+        if (resolvedFactoryId == Guid.Empty)
+        {
+            resolvedFactoryId = await db.Factories
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(f => f.IsActive)
+                .OrderBy(f => f.CreatedAt)
+                .Select(f => f.Id)
+                .FirstOrDefaultAsync(context.RequestAborted);
+        }
+
+        if (effectiveType == ContextType.FactoryAdmin)
+        {
+            var isFactoryManagement = path.StartsWith("/api/v1/admin/factories", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/api/v1/admin/system", StringComparison.OrdinalIgnoreCase);
+
+            if (isFactoryManagement || resolvedFactoryId == Guid.Empty)
+            {
+                currentContext.SetBootstrapAdmin();
+                context.User = BuildPrincipal(resolvedFactoryId, ContextType.FactoryAdmin, null, null, "OPEN_ADMIN", AdminRole.SuperAdmin);
+            }
+            else
+            {
+                currentContext.SetAuthorized(resolvedFactoryId, ContextType.FactoryAdmin, null, null, "OPEN_ADMIN", AdminRole.SuperAdmin);
+                context.User = BuildPrincipal(resolvedFactoryId, ContextType.FactoryAdmin, null, null, "OPEN_ADMIN", AdminRole.SuperAdmin);
+            }
+            return true;
+        }
+
+        if (resolvedFactoryId == Guid.Empty)
+        {
+            if (isHub) return true;
+            await WriteNotFoundContextAsync(context, "NO_ACTIVE_FACTORY", "No active factory exists yet. Create a factory in the Admin Portal first.");
+            return false;
+        }
+
+        if (effectiveType == ContextType.DriverPortal)
+        {
+            var rawDriverId = context.Request.Headers["X-Driver-Id"].FirstOrDefault()
+                ?? context.Request.Query["driverId"].FirstOrDefault();
+
+            Guid resolvedDriverId = Guid.Empty;
+            if (Guid.TryParse(rawDriverId, out var requestedDriverId) && requestedDriverId != Guid.Empty)
+            {
+                var belongs = await db.DriverAvailabilities
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .AnyAsync(d => d.FactoryId == resolvedFactoryId && d.DriverId == requestedDriverId && d.Driver.IsActive, context.RequestAborted);
+                if (belongs) resolvedDriverId = requestedDriverId;
+            }
+
+            if (resolvedDriverId == Guid.Empty)
+            {
+                resolvedDriverId = await db.DriverAvailabilities
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(d => d.FactoryId == resolvedFactoryId && d.Driver.IsActive)
+                    .OrderBy(d => d.Driver.DriverCode)
+                    .Select(d => d.DriverId)
+                    .FirstOrDefaultAsync(context.RequestAborted);
+            }
+
+            if (resolvedDriverId == Guid.Empty)
+            {
+                if (isHub) return true;
+                await WriteNotFoundContextAsync(context, "NO_ACTIVE_DRIVER", "No active driver is registered for this factory yet. Register a driver in the Admin Portal first.");
+                return false;
+            }
+
+            currentContext.SetAuthorized(resolvedFactoryId, ContextType.DriverPortal, null, resolvedDriverId, "OPEN_DRIVER_PORTAL");
+            context.User = BuildPrincipal(resolvedFactoryId, ContextType.DriverPortal, null, resolvedDriverId, "OPEN_DRIVER_PORTAL");
+            return true;
+        }
+
+        currentContext.SetAuthorized(resolvedFactoryId, ContextType.UserPortal, null, null, "OPEN_USER_PORTAL");
+        context.User = BuildPrincipal(resolvedFactoryId, ContextType.UserPortal, null, null, "OPEN_USER_PORTAL");
+        return true;
+    }
+
+    private static async Task WriteNotFoundContextAsync(HttpContext context, string code, string detail)
+    {
+        context.Response.StatusCode = 404;
+        context.Response.ContentType = "application/problem+json";
+        await context.Response.WriteAsJsonAsync(new ProblemDetails
+        {
+            Status = 404,
+            Title = code,
+            Detail = detail
+        });
     }
 
     private static async Task WriteUnauthorizedAsync(HttpContext context, string code, string detail)

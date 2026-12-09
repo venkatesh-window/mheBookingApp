@@ -46,6 +46,8 @@ public static class DependencyInjection
             opts.AdminBootstrapKey = sec[nameof(ContextAuthOptions.AdminBootstrapKey)] ?? string.Empty;
             if (int.TryParse(sec[nameof(ContextAuthOptions.DefaultTokenHours)], out var hours))
                 opts.DefaultTokenHours = hours;
+            if (bool.TryParse(sec[nameof(ContextAuthOptions.RequireAuthentication)], out var requireAuth))
+                opts.RequireAuthentication = requireAuth;
         });
         services.AddOptions<ContextAuthOptions>()
             .Configure<IConfiguration>((opts, cfg) =>
@@ -57,6 +59,8 @@ public static class DependencyInjection
                     opts.KeyId = sec[nameof(ContextAuthOptions.KeyId)]!;
                 if (!string.IsNullOrWhiteSpace(sec[nameof(ContextAuthOptions.AdminBootstrapKey)]))
                     opts.AdminBootstrapKey = sec[nameof(ContextAuthOptions.AdminBootstrapKey)]!;
+                if (bool.TryParse(sec[nameof(ContextAuthOptions.RequireAuthentication)], out var requireAuth))
+                    opts.RequireAuthentication = requireAuth;
             });
 
         services.AddOptions<TrackingOptions>()
@@ -109,13 +113,25 @@ public static class DependencyInjection
         services.AddSingleton(sp =>
         {
             var cfg = sp.GetRequiredService<IConfiguration>();
+            var requireAuth = !bool.TryParse(
+                cfg[$"{ContextAuthOptions.SectionName}:{nameof(ContextAuthOptions.RequireAuthentication)}"],
+                out var parsedRequireAuth) || parsedRequireAuth;
             var pepper = cfg["Otp:Pepper"];
             if (string.IsNullOrWhiteSpace(pepper))
             {
                 var signingKey = cfg[$"{ContextAuthOptions.SectionName}:{nameof(ContextAuthOptions.SigningKey)}"];
-                pepper = !string.IsNullOrWhiteSpace(signingKey)
-                    ? signingKey
-                    : throw new InvalidOperationException("Otp:Pepper or ContextAuth:SigningKey must be configured.");
+                if (!string.IsNullOrWhiteSpace(signingKey))
+                {
+                    pepper = signingKey;
+                }
+                else if (!requireAuth)
+                {
+                    pepper = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                }
+                else
+                {
+                    throw new InvalidOperationException("Otp:Pepper or ContextAuth:SigningKey must be configured.");
+                }
             }
             return new OtpSecurityOptions { Pepper = pepper };
         });
@@ -386,7 +402,8 @@ public sealed class ProductionSafetyValidatorHostedService : IHostedService
     {
         if (_env.IsProduction())
         {
-            if (_contextAuth is not null)
+            var requireAuth = _contextAuth?.RequireAuthentication ?? true;
+            if (requireAuth && _contextAuth is not null)
             {
                 if (string.IsNullOrWhiteSpace(_contextAuth.SigningKey) || _contextAuth.SigningKey.Length < 32)
                     throw new InvalidOperationException("PRODUCTION_GUARD: ContextAuth:SigningKey must be configured with >= 32 characters.");
@@ -395,7 +412,7 @@ public sealed class ProductionSafetyValidatorHostedService : IHostedService
                     throw new InvalidOperationException("PRODUCTION_GUARD: ContextAuth:AdminBootstrapKey must be configured with >= 16 characters.");
             }
 
-            if (_otpOptions is not null && (string.IsNullOrWhiteSpace(_otpOptions.Pepper) || _otpOptions.Pepper.Length < 16))
+            if (requireAuth && _otpOptions is not null && (string.IsNullOrWhiteSpace(_otpOptions.Pepper) || _otpOptions.Pepper.Length < 16))
                 throw new InvalidOperationException("PRODUCTION_GUARD: Otp:Pepper must be configured with >= 16 characters.");
 
             if (_config is not null)

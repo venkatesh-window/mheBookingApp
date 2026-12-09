@@ -8,23 +8,50 @@ declare global {
       contextToken?: string;
       apiBaseUrl?: string;
       hubBaseUrl?: string;
+      authRequired?: boolean;
     };
   }
 }
 
+export interface OpenDriverSummary {
+  driverId: string;
+  driverCode: string;
+  displayName: string;
+  factoryId: string;
+  availabilityStatus: string;
+}
+
+export interface OpenDriverFactorySummary {
+  id: string;
+  code: string;
+  name: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class DriverContextStore {
+  private readonly _authRequired = signal<boolean>(
+    window.__MHE_DRIVER_CONFIG__?.authRequired ?? environment.authRequired ?? false
+  );
   private readonly _token = signal<string>(this.resolveInitialToken());
+  private readonly _selectedFactoryId = signal<string>(this.resolveQueryOrStorage('factoryId', 'cat_mhe_driver_factory_id'));
+  private readonly _selectedDriverId = signal<string>(this.resolveQueryOrStorage('driverId', 'cat_mhe_driver_id'));
+  private readonly _availableFactories = signal<OpenDriverFactorySummary[]>([]);
+  private readonly _availableDrivers = signal<OpenDriverSummary[]>([]);
   private readonly _profile = signal<DriverProfile | null>(null);
   private readonly _error = signal<string | null>(null);
   private readonly _browserOnline = signal<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
+  readonly authRequired = this._authRequired.asReadonly();
   readonly token = this._token.asReadonly();
+  readonly selectedFactoryId = this._selectedFactoryId.asReadonly();
+  readonly selectedDriverId = this._selectedDriverId.asReadonly();
+  readonly availableFactories = this._availableFactories.asReadonly();
+  readonly availableDrivers = this._availableDrivers.asReadonly();
   readonly profile = this._profile.asReadonly();
   readonly error = this._error.asReadonly();
   readonly browserOnline = this._browserOnline.asReadonly();
 
-  readonly isProvisioned = computed(() => this._token().trim().length > 0);
+  readonly isProvisioned = computed(() => !this._authRequired() || this._token().trim().length > 0);
   readonly apiBaseUrl = computed(() => window.__MHE_DRIVER_CONFIG__?.apiBaseUrl || environment.apiBaseUrl);
   readonly hubBaseUrl = computed(() => window.__MHE_DRIVER_CONFIG__?.hubBaseUrl || environment.hubBaseUrl);
 
@@ -52,7 +79,41 @@ export class DriverContextStore {
 
   setProfile(profile: DriverProfile): void {
     this._profile.set(profile);
+    this._selectedFactoryId.set(profile.factoryId);
+    this._selectedDriverId.set(profile.driverId);
     this._error.set(null);
+  }
+
+  setOpenCatalog(factories: OpenDriverFactorySummary[], drivers: OpenDriverSummary[]): void {
+    this._availableFactories.set(factories);
+    this._availableDrivers.set(drivers);
+    if (factories.length > 0 && !this._selectedFactoryId()) {
+      this._selectedFactoryId.set(factories[0].id);
+    }
+    if (drivers.length > 0 && (!this._selectedDriverId() || !drivers.some((d) => d.driverId === this._selectedDriverId()))) {
+      this._selectedDriverId.set(drivers[0].driverId);
+    }
+  }
+
+  setSelectedFactoryId(factoryId: string): void {
+    const clean = factoryId.trim();
+    this._selectedFactoryId.set(clean);
+    this._selectedDriverId.set('');
+    this._profile.set(null);
+    this._error.set(null);
+    this.saveStorage('cat_mhe_driver_factory_id', clean);
+    this.saveStorage('cat_mhe_driver_id', '');
+  }
+
+  setSelectedDriverId(driverId: string): void {
+    const clean = driverId.trim();
+    this._selectedDriverId.set(clean);
+    this._error.set(null);
+    this.saveStorage('cat_mhe_driver_id', clean);
+  }
+
+  setAuthRequired(value: boolean): void {
+    this._authRequired.set(value);
   }
 
   setError(msg: string | null): void {
@@ -62,6 +123,31 @@ export class DriverContextStore {
   clear(): void {
     this._profile.set(null);
     this.setProvisionedToken('');
+  }
+
+  private saveStorage(key: string, val: string): void {
+    try {
+      if (val) localStorage.setItem(key, val);
+      else localStorage.removeItem(key);
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  private resolveQueryOrStorage(queryKey: string, storageKey: string): string {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get(queryKey);
+    if (fromUrl && fromUrl.trim()) {
+      const clean = fromUrl.trim();
+      this.saveStorage(storageKey, clean);
+      return clean;
+    }
+    try {
+      return localStorage.getItem(storageKey)?.trim() ?? '';
+    } catch {
+      return '';
+    }
   }
 
   private resolveInitialToken(): string {

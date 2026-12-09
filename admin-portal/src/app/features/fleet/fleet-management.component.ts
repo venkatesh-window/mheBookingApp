@@ -1,10 +1,11 @@
 import { CommonModule, DecimalPipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AdminApiService } from '../../core/api/admin-api.service';
 import { AdminAuthStore } from '../../core/auth/admin-auth.store';
 import {
   AdminDriver,
+  AdminFactory,
   AdminMheAsset,
   AdminMheType,
   FactoryDatasetValidationReport,
@@ -36,6 +37,50 @@ import {
 
       @if (notice()) {
         <div class="notice">{{ notice() }}</div>
+      }
+
+      @if (tab() === 'FACTORIES') {
+        <div class="split-grid">
+          <div class="sub-card">
+            <h3>Create Factory</h3>
+            <div class="inline-form">
+              <input class="field-input" placeholder="Code (e.g. CAT_FAC_01)" [(ngModel)]="newFactory.code" />
+              <input class="field-input" placeholder="Factory Name" [(ngModel)]="newFactory.name" />
+              <input class="field-input" placeholder="Timezone (UTC)" [(ngModel)]="newFactory.timezone" />
+              <input class="field-input" type="number" step="0.0001" placeholder="Center Lat" [(ngModel)]="newFactory.centerLatitude" />
+              <input class="field-input" type="number" step="0.0001" placeholder="Center Lon" [(ngModel)]="newFactory.centerLongitude" />
+              <input class="field-input" type="number" placeholder="Radius (m)" [(ngModel)]="newFactory.geofenceRadiusMeters" />
+              <button type="button" class="btn btn-primary" (click)="createFactory()">Create Factory</button>
+            </div>
+          </div>
+
+          <div class="sub-card">
+            <h3>Registered Factories ({{ factories().length }})</h3>
+            <table class="data-table">
+              <thead><tr><th>Code</th><th>Name</th><th>Center</th><th>Geofence</th><th>Action</th></tr></thead>
+              <tbody>
+                @for (f of factories(); track f.id) {
+                  <tr>
+                    <td class="mono">{{ f.code }}</td>
+                    <td>{{ f.name }}</td>
+                    <td class="mono">{{ f.centerLatitude | number:'1.4-4' }}, {{ f.centerLongitude | number:'1.4-4' }}</td>
+                    <td>{{ f.geofenceRadiusMeters }} m</td>
+                    <td>
+                      <button
+                        type="button"
+                        class="btn"
+                        [class.btn-primary]="store.activeFactoryId() === f.id"
+                        [class.btn-secondary]="store.activeFactoryId() !== f.id"
+                        (click)="selectFactory(f.id)">
+                        {{ store.activeFactoryId() === f.id ? 'Active' : 'Select' }}
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
       }
 
       @if (tab() === 'MHE') {
@@ -250,12 +295,14 @@ export class FleetManagementComponent implements OnInit {
   readonly store = inject(AdminAuthStore);
 
   readonly tabs = [
+    { id: 'FACTORIES' as const, label: 'Factories' },
     { id: 'MHE' as const, label: 'MHE Fleet' },
     { id: 'DRIVERS' as const, label: 'Drivers' },
     { id: 'ROADS' as const, label: 'Road Network' },
     { id: 'LOCATIONS' as const, label: 'Locations' }
   ];
-  readonly tab = signal<'MHE' | 'DRIVERS' | 'ROADS' | 'LOCATIONS'>('MHE');
+  readonly tab = signal<'FACTORIES' | 'MHE' | 'DRIVERS' | 'ROADS' | 'LOCATIONS'>('MHE');
+  readonly factories = signal<AdminFactory[]>([]);
   readonly mheTypes = signal<AdminMheType[]>([]);
   readonly mheAssets = signal<AdminMheAsset[]>([]);
   readonly drivers = signal<AdminDriver[]>([]);
@@ -266,15 +313,40 @@ export class FleetManagementComponent implements OnInit {
   readonly datasetReport = signal<FactoryDatasetValidationReport | null>(null);
   readonly notice = signal<string | null>(null);
 
+  newFactory = { code: '', name: '', timezone: 'UTC', centerLatitude: 40.6936, centerLongitude: -89.5890, geofenceRadiusMeters: 2500 };
   newType = { code: '', name: '', description: 'Industrial MHE', minCapacityKg: 500, maxCapacityKg: 5000, defaultSpeedMps: 3.5 };
   newAsset = { mheTypeId: '', assetNumber: '', capacityKg: 3000 };
   newDriver = { driverCode: '', displayName: '', badgeNumber: '' };
+
+  constructor() {
+    effect(() => {
+      const fid = this.store.activeFactoryId();
+      if (fid) {
+        this.reloadFactoryScoped();
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.reloadAll();
   }
 
   reloadAll(): void {
+    this.api.listFactories().subscribe({
+      next: (list) => {
+        this.factories.set(list);
+        this.store.setFactories(list);
+        if (list.length === 0) {
+          this.tab.set('FACTORIES');
+        }
+      }
+    });
+    if (this.store.activeFactoryId()) {
+      this.reloadFactoryScoped();
+    }
+  }
+
+  reloadFactoryScoped(): void {
     this.api.listMheTypes().subscribe({
       next: (t) => {
         this.mheTypes.set(t);
@@ -290,6 +362,24 @@ export class FleetManagementComponent implements OnInit {
         this.roadEdges.set(r.edges);
       }
     });
+  }
+
+  createFactory(): void {
+    this.api.createFactory(this.newFactory).subscribe({
+      next: (f) => {
+        this.notice.set(`Created factory ${f.code} (${f.name}).`);
+        this.newFactory.code = '';
+        this.newFactory.name = '';
+        this.store.setSelectedFactoryId(f.id);
+        this.reloadAll();
+      },
+      error: (err) => this.notice.set(err?.error?.detail || 'Failed to create factory.')
+    });
+  }
+
+  selectFactory(factoryId: string): void {
+    this.store.setSelectedFactoryId(factoryId);
+    this.notice.set('Switched active factory context.');
   }
 
   createMheType(): void {

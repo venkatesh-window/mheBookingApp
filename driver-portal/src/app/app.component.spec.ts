@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { AppComponent } from './app.component';
 import { DriverContextStore } from './core/auth/driver-context.store';
@@ -8,7 +10,7 @@ describe('Driver Portal AppComponent', () => {
     localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [AppComponent],
-      providers: [provideRouter([])]
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
     }).compileComponents();
   });
 
@@ -16,21 +18,23 @@ describe('Driver Portal AppComponent', () => {
     localStorage.clear();
   });
 
-  it('should create the driver portal shell without a username/password login form', () => {
+  it('should open directly in no-auth mode without requiring a context token screen', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
     expect(fixture.componentInstance).toBeTruthy();
     expect(el.querySelector('input[type="password"]')).toBeNull();
-    expect(el.textContent).toContain('Driver Device Context Required');
+    expect(el.textContent).not.toContain('Driver Device Context Required');
   });
 
-  it('should store a provisioned context token when applied', () => {
+  it('should support re-enabling device context gate when authRequired is enabled', () => {
     const store = TestBed.inject(DriverContextStore);
+    store.setAuthRequired(true);
     store.clear();
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Driver Device Context Required');
 
     fixture.componentInstance.tokenDraft = 'signed-dev-driver-token-123';
     fixture.componentInstance.applyToken();

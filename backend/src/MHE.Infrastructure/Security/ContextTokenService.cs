@@ -14,6 +14,7 @@ public sealed class ContextAuthOptions
     public string KeyId { get; set; } = "mhe-ctx-v1";
     public string AdminBootstrapKey { get; set; } = string.Empty;
     public int DefaultTokenHours { get; set; } = 720;
+    public bool RequireAuthentication { get; set; } = true;
 }
 
 public sealed class CurrentFactoryContext : ICurrentFactoryContext
@@ -30,7 +31,7 @@ public sealed class CurrentFactoryContext : ICurrentFactoryContext
     public void SetAuthorized(
         Guid factoryId,
         ContextType contextType,
-        Guid provisionedContextId,
+        Guid? provisionedContextId,
         Guid? driverId,
         string deviceOrStationCode,
         AdminRole? adminRole = null)
@@ -42,7 +43,9 @@ public sealed class CurrentFactoryContext : ICurrentFactoryContext
         AdminRole = contextType == Domain.Enums.ContextType.FactoryAdmin
             ? (adminRole ?? Domain.Enums.AdminRole.FactoryAdmin)
             : null;
-        ProvisionedContextId = provisionedContextId;
+        ProvisionedContextId = provisionedContextId.HasValue && provisionedContextId.Value != Guid.Empty
+            ? provisionedContextId.Value
+            : null;
         DriverId = driverId;
         DeviceOrStationCode = deviceOrStationCode;
     }
@@ -82,8 +85,14 @@ public sealed class HmacContextTokenService : IContextTokenService
         var key = options.Value.SigningKey;
         if (string.IsNullOrWhiteSpace(key) || Encoding.UTF8.GetByteCount(key) < 32)
         {
-            throw new InvalidOperationException(
-                "ContextAuth:SigningKey must be configured with at least 32 bytes. Do not hardcode production secrets in code.");
+            if (options.Value.RequireAuthentication)
+            {
+                throw new InvalidOperationException(
+                    "ContextAuth:SigningKey must be configured with at least 32 bytes. Do not hardcode production secrets in code.");
+            }
+
+            _keyBytes = RandomNumberGenerator.GetBytes(32);
+            return;
         }
 
         _keyBytes = Encoding.UTF8.GetBytes(key);

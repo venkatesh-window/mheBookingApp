@@ -36,6 +36,19 @@ export class DriverPortalApiService {
     return this.http.get<DriverProfile>(`${this.baseUrl}/driver/profile`);
   }
 
+  getOpenBootstrap(factoryId?: string): Observable<{
+    authRequired: boolean;
+    factories: Array<{ id: string; code: string; name: string }>;
+    drivers: Array<{ driverId: string; driverCode: string; displayName: string; factoryId: string; availabilityStatus: string }>;
+  }> {
+    const query = factoryId ? `?factoryId=${encodeURIComponent(factoryId)}` : '';
+    return this.http.get<{
+      authRequired: boolean;
+      factories: Array<{ id: string; code: string; name: string }>;
+      drivers: Array<{ driverId: string; driverCode: string; displayName: string; factoryId: string; availabilityStatus: string }>;
+    }>(`${this.baseUrl}/open/bootstrap${query}`);
+  }
+
   updateAvailability(
     status: DriverAvailabilityStatus,
     latitude: number | null = null,

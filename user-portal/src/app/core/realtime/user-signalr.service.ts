@@ -42,17 +42,23 @@ export class UserSignalRService implements OnDestroy {
 
   async ensureConnected(): Promise<void> {
     const token = this.store.token();
-    if (!token) return;
+    const factory = this.store.factory();
+    if (this.store.authRequired() && !token) return;
+    if (!token && !factory) return;
 
     if (this.connection && this.connection.state === signalR.HubConnectionState.Connected) {
       return;
     }
 
+    const hubQuery = !token && factory?.factoryId
+      ? `?factoryId=${encodeURIComponent(factory.factoryId)}`
+      : '';
+
     if (!this.connection) {
       this.connection = new signalR.HubConnectionBuilder()
-        .withUrl(`${this.store.hubBaseUrl()}/booking`, {
-          accessTokenFactory: () => this.store.token()
-        })
+        .withUrl(`${this.store.hubBaseUrl()}/booking${hubQuery}`, token
+          ? { accessTokenFactory: () => this.store.token() }
+          : {})
         .withAutomaticReconnect([0, 2000, 5000, 10000, 20000])
         .configureLogging(signalR.LogLevel.Warning)
         .build();

@@ -6,11 +6,16 @@ export const adminAuthInterceptor: HttpInterceptorFn = (req, next) => {
   const store = inject(AdminAuthStore);
   const token = store.token();
   const bootstrapKey = store.bootstrapKey();
-  let headers = req.headers;
+  const factoryId = store.activeFactoryId();
+  let headers = req.headers.set('X-Portal-Role', 'FACTORY_ADMIN');
 
-  if (token) {
+  if (factoryId) {
+    headers = headers.set('X-Factory-Id', factoryId);
+  }
+
+  if (store.authRequired() && token) {
     headers = headers.set('Authorization', `Bearer ${token}`);
-  } else if (bootstrapKey) {
+  } else if (store.authRequired() && bootstrapKey) {
     headers = headers.set('X-Admin-Bootstrap-Key', bootstrapKey);
   }
 

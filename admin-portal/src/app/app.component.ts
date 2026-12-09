@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AdminApiService } from './core/api/admin-api.service';
 import { AdminAuthStore } from './core/auth/admin-auth.store';
 import { AdminIconComponent } from './shared/components/admin-icon.component';
 
@@ -42,8 +43,21 @@ import { AdminIconComponent } from './shared/components/admin-icon.component';
           </nav>
 
           <div class="role-cluster">
-            <span class="role-pill">{{ store.adminRole() }}</span>
-            <button type="button" class="signout-btn" (click)="logout()">Disconnect</button>
+            @for (f of store.factories(); track f.id) {
+              <button
+                type="button"
+                class="factory-chip"
+                [class.is-active]="store.activeFactoryId() === f.id"
+                (click)="selectFactory(f.id)">
+                {{ f.code }}
+              </button>
+            }
+            @if (store.authRequired()) {
+              <span class="role-pill">{{ store.adminRole() }}</span>
+              <button type="button" class="signout-btn" (click)="logout()">Disconnect</button>
+            } @else {
+              <span class="role-pill">OPEN ACCESS</span>
+            }
           </div>
         }
       </header>
@@ -111,15 +125,46 @@ import { AdminIconComponent } from './shared/components/admin-icon.component';
       font-size: 12px;
       cursor: pointer;
     }
+    .factory-chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: transparent;
+      border: 1px solid #354150;
+      color: #cfd8e3;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      &.is-active { background: var(--accent-primary); border-color: var(--accent-primary); color: #11161c; }
+    }
     .main-wrap { width: 100%; max-width: 1400px; margin: 0 auto; padding: 20px 16px 36px; flex: 1; }
   `]
 })
-export class AppComponent {
+export class AppComponent implements OnInit {
   readonly store = inject(AdminAuthStore);
+  private readonly api = inject(AdminApiService);
   private readonly router = inject(Router);
+
+  ngOnInit(): void {
+    if (!this.store.authRequired() && this.router.url.startsWith('/access')) {
+      void this.router.navigate(['/']);
+    }
+
+    if (this.store.isAuthenticated()) {
+      this.api.listFactories().subscribe({
+        next: (facts) => this.store.setFactories(facts),
+        error: () => undefined
+      });
+    }
+  }
+
+  selectFactory(factoryId: string): void {
+    this.store.setSelectedFactoryId(factoryId);
+  }
 
   logout(): void {
     this.store.signOut();
-    void this.router.navigate(['/access']);
+    if (this.store.authRequired()) {
+      void this.router.navigate(['/access']);
+    }
   }
 }

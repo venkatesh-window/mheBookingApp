@@ -142,6 +142,7 @@ public sealed class MheApiFactory : WebApplicationFactory<Program>
         var settings = new Dictionary<string, string?>
         {
             ["ConnectionStrings:DefaultConnection"] = _connectionString,
+            ["ContextAuth:RequireAuthentication"] = "true",
             ["ContextAuth:SigningKey"] = PostgresTestClusterFixture.SigningKey,
             ["ContextAuth:AdminBootstrapKey"] = PostgresTestClusterFixture.AdminBootstrapKey,
             ["Redis:Enabled"] = "false",

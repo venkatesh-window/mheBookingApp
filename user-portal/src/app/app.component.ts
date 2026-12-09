@@ -20,7 +20,7 @@ import { IndustrialIconComponent } from './shared/components/industrial-icon.com
             @if (store.factory(); as f) {
               <span class="factory-badge">{{ f.factoryCode }} / {{ f.factoryName }}</span>
             } @else {
-              <span class="factory-badge">Awaiting Factory Context</span>
+              <span class="factory-badge">Open Access Mode</span>
             }
           </div>
         </div>
@@ -31,6 +31,17 @@ import { IndustrialIconComponent } from './shared/components/industrial-icon.com
         </nav>
 
         <div class="status-cluster">
+          @if (!store.authRequired() && store.availableFactories().length > 1) {
+            @for (fac of store.availableFactories(); track fac.id) {
+              <button
+                type="button"
+                class="fac-pill"
+                [class.is-active]="store.selectedFactoryId() === fac.id"
+                (click)="switchFactory(fac.id)">
+                {{ fac.code }}
+              </button>
+            }
+          }
           <span class="conn-chip" [class.offline]="!store.browserOnline() || signalr.connectionState() !== 'connected'">
             <app-icon [name]="store.browserOnline() ? 'wifi' : 'wifi-off'" [size]="14" />
             <span>
@@ -49,13 +60,19 @@ import { IndustrialIconComponent } from './shared/components/industrial-icon.com
       @if (store.error()) {
         <div class="error-strip" role="alert">
           <span>{{ store.error() }}</span>
-          <button type="button" class="btn btn-secondary btn-xs" (click)="showProvisionPanel.set(true)">
-            Update Provisioned Token
-          </button>
+          @if (store.authRequired()) {
+            <button type="button" class="btn btn-secondary btn-xs" (click)="showProvisionPanel.set(true)">
+              Update Provisioned Token
+            </button>
+          } @else {
+            <button type="button" class="btn btn-secondary btn-xs" (click)="retryBootstrap()">
+              Retry
+            </button>
+          }
         </div>
       }
 
-      @if (!store.isProvisioned() || showProvisionPanel()) {
+      @if (store.authRequired() && (!store.isProvisioned() || showProvisionPanel())) {
         <section class="provision-container">
           <div class="cat-card provision-card">
             <h2>Provisioned Factory Context Required</h2>
@@ -158,6 +175,30 @@ import { IndustrialIconComponent } from './shared/components/industrial-icon.com
       }
     }
 
+    .status-cluster {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .fac-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #3c4d61;
+      background: transparent;
+      color: #d6dde6;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+
+      &.is-active {
+        background: var(--accent-primary);
+        border-color: var(--accent-primary);
+        color: #11161c;
+      }
+    }
+
     .conn-chip {
       display: inline-flex;
       align-items: center;
@@ -246,9 +287,34 @@ export class AppComponent implements OnInit {
   tokenInput = '';
 
   ngOnInit(): void {
+    if (!this.store.authRequired()) {
+      this.api.getOpenBootstrap().subscribe({
+        next: (boot) => {
+          this.store.setAvailableFactories(boot.factories);
+          if (boot.factories.length > 0) {
+            this.bootstrapSession();
+          }
+        },
+        error: () => {
+          this.bootstrapSession();
+        }
+      });
+      return;
+    }
+
     if (this.store.isProvisioned()) {
       this.bootstrapSession();
     }
+  }
+
+  async switchFactory(factoryId: string): Promise<void> {
+    this.store.setSelectedFactoryId(factoryId);
+    await this.signalr.disconnect();
+    this.bootstrapSession();
+  }
+
+  retryBootstrap(): void {
+    this.ngOnInit();
   }
 
   applyProvisionedToken(): void {

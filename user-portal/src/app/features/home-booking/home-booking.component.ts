@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { UserPortalApiService } from '../../core/api/user-portal-api.service';
@@ -604,11 +604,29 @@ export class HomeBookingComponent implements OnInit {
     notes: ['']
   });
 
+  private lastFactorySelection = '';
+  private initialized = false;
+
+  constructor() {
+    effect(() => {
+      const fid = this.store.selectedFactoryId();
+      if (this.initialized && fid && fid !== this.lastFactorySelection) {
+        this.lastFactorySelection = fid;
+        this.selectedPickup.set(null);
+        this.selectedDrop.set(null);
+        this.selectedMheId.set(null);
+        this.loadFactoryData();
+      }
+    });
+  }
+
   ngOnInit(): void {
     if (!this.store.isProvisioned()) {
       this.loadingCatalog.set(false);
       return;
     }
+    this.lastFactorySelection = this.store.selectedFactoryId();
+    this.initialized = true;
     this.loadFactoryData();
   }
 
@@ -616,6 +634,7 @@ export class HomeBookingComponent implements OnInit {
     this.loadingCatalog.set(true);
     this.api.getFactoryContext().subscribe({
       next: (ctx) => {
+        this.lastFactorySelection = ctx.factoryId;
         this.store.setFactoryContext(ctx);
         if (!this.form.value.requestedStationLabel && ctx.deviceOrStationCode) {
           this.form.patchValue({ requestedStationLabel: ctx.deviceOrStationCode });

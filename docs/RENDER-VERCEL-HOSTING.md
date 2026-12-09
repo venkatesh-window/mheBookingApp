@@ -73,7 +73,15 @@ Render restarts `mhe-api` automatically (note wildcard `*` is rejected at startu
 
 ---
 
-## Step 5 — Bootstrap Factory & Issue Portal Tokens
-1. Open the Vercel **Admin Portal** URL (`https://mhe-admin-portal.vercel.app`).
-2. Switch to **Super Admin Bootstrap Key**, copy the auto-generated `ContextAuth__AdminBootstrapKey` from Render -> **Environment**, and click **Enter Operations Console**.
-3. Create your factory (or upload CSVs in **Fleet & Network**), run **Full Dataset Readiness Audit**, then open **Settings -> Dispatch Policy & Tokens** to issue signed context tokens for **User Portal** stations and **Driver Portal** operator tablets (`?contextToken=...`).
+## Step 5 — Open Portals Directly (No Login / Open Access Mode)
+Authentication and context-token walls are **disabled by default** (`ContextAuth__RequireAuthentication = "false"` in `render.yaml` and `appsettings.Production.json`, and `authRequired: false` in each Angular portal):
+1. Open **Admin Portal** (`https://mhe-booking-app.vercel.app`) directly — no login or bootstrap key screen is shown.
+2. Go to **Fleet & Roads -> Factories** to create your first factory (or upload CSVs via API/Fleet tools), then open:
+   - **User Portal** (`https://mhe-user-portal.vercel.app`) directly — automatically binds to the active factory.
+   - **Driver Portal** (`https://mhe-driver-portal.vercel.app`) directly — automatically binds to the active driver (with a top-bar driver switcher if multiple drivers exist).
+
+### Re-Enabling Authentication Later
+When ready to enforce provisioned device context tokens & Admin RBAC again:
+1. On **Render -> `mhe-api` -> Environment**, set `ContextAuth__RequireAuthentication` = `true`.
+2. On **Vercel** (each of the 3 projects -> **Environment Variables**), set `MHE_AUTH_REQUIRED` = `true` and redeploy.
+3. Use `ContextAuth__AdminBootstrapKey` on `/access` in the Admin Portal to mint signed `?contextToken=...` URLs for User and Driver portals.

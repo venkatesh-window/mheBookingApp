@@ -41,17 +41,25 @@ export class DriverSignalRService implements OnDestroy {
 
   async ensureConnected(): Promise<void> {
     const token = this.store.token();
-    if (!token) return;
+    const profile = this.store.profile();
+    const factoryId = profile?.factoryId || this.store.selectedFactoryId();
+    const driverId = profile?.driverId || this.store.selectedDriverId();
+    if (this.store.authRequired() && !token) return;
+    if (!token && (!factoryId || !driverId)) return;
 
     if (this.connection && this.connection.state === signalR.HubConnectionState.Connected) {
       return;
     }
 
+    const hubQuery = !token && factoryId && driverId
+      ? `?factoryId=${encodeURIComponent(factoryId)}&driverId=${encodeURIComponent(driverId)}`
+      : '';
+
     if (!this.connection) {
       this.connection = new signalR.HubConnectionBuilder()
-        .withUrl(`${this.store.hubBaseUrl()}/driver`, {
-          accessTokenFactory: () => this.store.token()
-        })
+        .withUrl(`${this.store.hubBaseUrl()}/driver${hubQuery}`, token
+          ? { accessTokenFactory: () => this.store.token() }
+          : {})
         .withAutomaticReconnect([0, 2000, 5000, 10000, 20000])
         .configureLogging(signalR.LogLevel.Warning)
         .build();
