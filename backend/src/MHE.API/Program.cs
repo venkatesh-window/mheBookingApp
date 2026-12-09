@@ -91,7 +91,7 @@ var allowedOrigins = configuredOrigins
 
 if (allowedOrigins.Length == 0)
 {
-    allowedOrigins = ["http://localhost:4200", "http://localhost:4201", "http://localhost:4202"];
+    allowedOrigins = ["http://localhost:4200", "http://localhost:4201"];
 }
 
 builder.Services.AddCors(opts =>

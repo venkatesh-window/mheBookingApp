@@ -19,7 +19,7 @@ export const factoryContextInterceptor: HttpInterceptorFn = (req, next) => {
   return next(req.clone({ headers })).pipe(
     catchError((err: HttpErrorResponse) => {
       if (err.status === 404 && err.error?.title === 'NO_ACTIVE_FACTORY') {
-        store.setError('No active factory found in database yet. Create a factory in Admin Portal first.');
+        store.setError('No active factory found in database yet. Import factory data in the backend first.');
       } else if (err.status === 401) {
         store.setError('Factory context token missing, expired, or revoked.');
       } else if (err.status === 403) {

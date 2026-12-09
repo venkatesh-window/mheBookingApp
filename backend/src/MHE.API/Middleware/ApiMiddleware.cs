@@ -483,7 +483,7 @@ public sealed class FactoryContextAuthorizationMiddleware
         if (resolvedFactoryId == Guid.Empty)
         {
             if (isHub) return true;
-            await WriteNotFoundContextAsync(context, "NO_ACTIVE_FACTORY", "No active factory exists yet. Create a factory in the Admin Portal first.");
+            await WriteNotFoundContextAsync(context, "NO_ACTIVE_FACTORY", "No active factory exists yet. Import factory data into the backend database first.");
             return false;
         }
 
@@ -516,7 +516,7 @@ public sealed class FactoryContextAuthorizationMiddleware
             if (resolvedDriverId == Guid.Empty)
             {
                 if (isHub) return true;
-                await WriteNotFoundContextAsync(context, "NO_ACTIVE_DRIVER", "No active driver is registered for this factory yet. Register a driver in the Admin Portal first.");
+                await WriteNotFoundContextAsync(context, "NO_ACTIVE_DRIVER", "No active driver is registered for this factory yet. Import driver records into the backend database first.");
                 return false;
             }
 

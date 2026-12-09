@@ -23,7 +23,7 @@ export const driverContextInterceptor: HttpInterceptorFn = (req, next) => {
   return next(req.clone({ headers })).pipe(
     catchError((err: HttpErrorResponse) => {
       if (err.status === 404 && (err.error?.title === 'NO_ACTIVE_FACTORY' || err.error?.title === 'NO_ACTIVE_DRIVER')) {
-        store.setError(err.error?.detail || 'No active factory or driver found in database yet. Register one in Admin Portal first.');
+        store.setError(err.error?.detail || 'No active factory or driver found in database yet. Import factory and driver data in the backend first.');
       } else if (err.status === 401) {
         store.setError('Driver device context token missing, expired, or revoked.');
       } else if (err.status === 403) {

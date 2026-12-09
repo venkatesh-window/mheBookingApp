@@ -43,7 +43,6 @@ services:
       Swagger__Enabled: "${MHE_SWAGGER_ENABLED:-false}"
       Cors__AllowedOrigins__0: ${MHE_USER_PORTAL_ORIGIN:-https://mhe.plant.local}
       Cors__AllowedOrigins__1: ${MHE_DRIVER_PORTAL_ORIGIN:-https://mhe-driver.plant.local}
-      Cors__AllowedOrigins__2: ${MHE_ADMIN_PORTAL_ORIGIN:-https://mhe-admin.plant.local}
       EnterpriseAuth__Enabled: "${MHE_OIDC_ENABLED:-false}"
       EnterpriseAuth__AllowHs256TestKey: "false"
     ports:

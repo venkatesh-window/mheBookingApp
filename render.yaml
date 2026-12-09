@@ -40,4 +40,4 @@ services:
       - key: EnterpriseAuth__AllowHs256TestKey
         value: "false"
       - key: Cors__AllowedOriginsCsv
-        value: https://mhe-user-portal.vercel.app,https://mhe-driver-portal.vercel.app,https://mhe-booking-app.vercel.app
+        value: https://mhe-user-portal.vercel.app,https://mhe-driver-portal.vercel.app
