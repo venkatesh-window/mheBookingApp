@@ -93,10 +93,32 @@ export interface CreateBookingRequestContract {
   bookingType: BookingType;
   scheduledStartAt: string | null;
   estimatedDurationMinutes: number;
-  requestedStationLabel: string;
+  requestedStationLabel?: string | null;
   pickup: BookingLocationInputContract;
   drop: BookingLocationInputContract;
   notes?: string | null;
+}
+
+export interface ScheduledAvailableVehicleContract {
+  assetId: string;
+  assetNumber: string;
+  mheTypeId: string;
+  mheTypeCode: string;
+  mheTypeName: string;
+  capacityKg: number;
+}
+
+export interface ScheduledAvailabilityResponseContract {
+  windowStartUtc: string;
+  windowEndUtc: string;
+  totalMatchingOperationalVehicles: number;
+  allocatedBookingsInWindow: number;
+  unassignedScheduledBookingsInWindow: number;
+  netAvailableVehicleCount: number;
+  qualifiedDriversCount: number;
+  canSchedule: boolean;
+  summaryMessage: string;
+  availableVehicles: ScheduledAvailableVehicleContract[];
 }
 
 export interface BookingLocationContract {

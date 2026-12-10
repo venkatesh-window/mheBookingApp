@@ -49,7 +49,7 @@ public sealed class FactoryRepository : IFactoryRepository
             query = query.Where(l => EF.Functions.ILike(l.Name, term) || EF.Functions.ILike(l.Code, term) || EF.Functions.ILike(l.ZoneName, term));
         }
 
-        return await query.OrderBy(l => l.ZoneName).ThenBy(l => l.Name).ToListAsync(ct);
+        return await query.OrderBy(l => l.Code).ThenBy(l => l.Name).ToListAsync(ct);
     }
 
     public Task<FactoryLocation?> GetLocationByIdAsync(Guid factoryId, Guid locationId, CancellationToken ct = default) =>
@@ -110,7 +110,13 @@ public sealed class MheRepository : IMheRepository
         var types = await _db.MheTypes
             .AsNoTracking()
             .Where(t => t.FactoryId == factoryId && t.IsActive)
-            .OrderBy(t => t.MinCapacityKg)
+            .OrderBy(t =>
+                t.Code == "FORKLIFT" ? 0 :
+                t.Code == "TUGGER" ? 1 :
+                t.Code == "TOW_TRUCK" ? 2 :
+                t.Code == "STACKER" ? 3 :
+                t.Code == "HIGH_REACH" ? 4 :
+                t.Code == "OTHERS" ? 5 : 99)
             .ThenBy(t => t.Name)
             .ToListAsync(ct);
 
@@ -135,6 +141,145 @@ public sealed class MheRepository : IMheRepository
 
     public Task<MheType?> GetMheTypeAsync(Guid factoryId, Guid mheTypeId, CancellationToken ct = default) =>
         _db.MheTypes.FirstOrDefaultAsync(t => t.FactoryId == factoryId && t.Id == mheTypeId && t.IsActive, ct);
+
+    public async Task<MHE.Application.DTOs.ScheduledAvailabilityResponseDto> SearchScheduledAvailabilityAsync(
+        Guid factoryId,
+        DateTimeOffset windowStartUtc,
+        DateTimeOffset windowEndUtc,
+        Guid? mheTypeId,
+        decimal? requiredCapacityKg,
+        CancellationToken ct = default)
+    {
+        var assetsQuery = _db.MheAssets
+            .AsNoTracking()
+            .Include(a => a.MheType)
+            .Where(a => a.FactoryId == factoryId
+                && a.OperationalStatus == MheOperationalStatus.Operational
+                && a.MheType.IsActive);
+
+        if (mheTypeId.HasValue)
+            assetsQuery = assetsQuery.Where(a => a.MheTypeId == mheTypeId.Value);
+
+        if (requiredCapacityKg.HasValue)
+            assetsQuery = assetsQuery.Where(a => a.CapacityKg >= requiredCapacityKg.Value);
+
+        var matchingAssets = await assetsQuery.ToListAsync(ct);
+
+        var activeBookingsQuery = _db.Bookings
+            .AsNoTracking()
+            .Where(b => b.FactoryId == factoryId
+                && b.Status != BookingStatus.Completed
+                && b.Status != BookingStatus.Cancelled
+                && b.Status != BookingStatus.Expired
+                && b.Status != BookingStatus.Failed
+                && b.Status != BookingStatus.DriverNotFound);
+
+        if (mheTypeId.HasValue)
+            activeBookingsQuery = activeBookingsQuery.Where(b => b.MheTypeId == mheTypeId.Value);
+
+        var overlappingBookings = (await activeBookingsQuery
+            .Select(b => new
+            {
+                b.MheTypeId,
+                b.AllocatedMheAssetId,
+                Start = b.ScheduledStartAt ?? b.CreatedAt,
+                b.EstimatedDurationMinutes
+            })
+            .ToListAsync(ct))
+            .Where(x =>
+            {
+                var existingEnd = x.Start.AddMinutes(x.EstimatedDurationMinutes);
+                return x.Start < windowEndUtc && existingEnd > windowStartUtc;
+            })
+            .ToList();
+
+        var bookedAssetIds = overlappingBookings
+            .Where(x => x.AllocatedMheAssetId.HasValue)
+            .Select(x => x.AllocatedMheAssetId!.Value)
+            .ToHashSet();
+
+        var unassignedOverlapsByType = overlappingBookings
+            .Where(x => !x.AllocatedMheAssetId.HasValue)
+            .GroupBy(x => x.MheTypeId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var totalOverlapsByType = overlappingBookings
+            .GroupBy(x => x.MheTypeId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var qualifiedDriverQuery = _db.DriverQualifications
+            .AsNoTracking()
+            .Join(_db.DriverFactoryAssignments.AsNoTracking(),
+                q => new { q.DriverId, q.FactoryId },
+                a => new { a.DriverId, a.FactoryId },
+                (q, a) => new { q, a })
+            .Where(x => x.q.FactoryId == factoryId
+                && x.q.IsActive
+                && x.q.ValidFrom <= windowStartUtc
+                && (x.q.ValidUntil == null || x.q.ValidUntil >= windowStartUtc)
+                && x.a.IsActive);
+
+        if (mheTypeId.HasValue)
+            qualifiedDriverQuery = qualifiedDriverQuery.Where(x => x.q.MheTypeId == mheTypeId.Value);
+
+        var qualifiedDriversByType = (await qualifiedDriverQuery
+            .Select(x => new { x.q.MheTypeId, x.q.DriverId })
+            .Distinct()
+            .ToListAsync(ct))
+            .GroupBy(x => x.MheTypeId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var conflictFreeAssets = matchingAssets
+            .Where(a => !bookedAssetIds.Contains(a.Id))
+            .OrderBy(a => int.TryParse(a.AssetNumber, out var num) ? num : int.MaxValue)
+            .ThenBy(a => a.AssetNumber, StringComparer.OrdinalIgnoreCase)
+            .Select(a => new MHE.Application.DTOs.ScheduledAvailableVehicleDto(
+                a.Id,
+                a.AssetNumber,
+                a.MheTypeId,
+                a.MheType.Code,
+                a.MheType.Name,
+                a.CapacityKg))
+            .ToList();
+
+        var allocatedOverlapCount = matchingAssets.Count(a => bookedAssetIds.Contains(a.Id));
+        var unassignedOverlapCount = overlappingBookings.Count(x => !x.AllocatedMheAssetId.HasValue);
+        var netAvailableSlots = 0;
+
+        foreach (var grp in matchingAssets.GroupBy(a => a.MheTypeId))
+        {
+            var freeAssetsForType = grp.Count(a => !bookedAssetIds.Contains(a.Id));
+            var unassignedForType = unassignedOverlapsByType.GetValueOrDefault(grp.Key, 0);
+            var totalForType = totalOverlapsByType.GetValueOrDefault(grp.Key, 0);
+            var qualifiedForType = qualifiedDriversByType.GetValueOrDefault(grp.Key, 0);
+
+            var assetSlots = Math.Max(0, freeAssetsForType - unassignedForType);
+            var driverSlots = Math.Max(0, qualifiedForType - totalForType);
+            netAvailableSlots += Math.Min(assetSlots, driverSlots);
+        }
+
+        var qualifiedDriversCount = qualifiedDriversByType.Values.Sum();
+        var canSchedule = netAvailableSlots > 0;
+        var summary = matchingAssets.Count == 0
+            ? "No operational vehicles in this factory match your selected equipment category and load."
+            : qualifiedDriversCount == 0
+                ? "No qualified operators are registered for the selected equipment category at that time."
+                : netAvailableSlots == 0
+                    ? "All matching vehicles already have bookings during the selected scheduled window."
+                    : $"{netAvailableSlots} slot(s) free with no conflicting bookings during the scheduled window ({conflictFreeAssets.Count} conflict-free vehicle(s) found).";
+
+        return new MHE.Application.DTOs.ScheduledAvailabilityResponseDto(
+            windowStartUtc,
+            windowEndUtc,
+            matchingAssets.Count,
+            allocatedOverlapCount,
+            unassignedOverlapCount,
+            netAvailableSlots,
+            qualifiedDriversCount,
+            canSchedule,
+            summary,
+            netAvailableSlots > 0 ? conflictFreeAssets : []);
+    }
 }
 
 public sealed class FactoryRoadGraphRepository : IFactoryRoadGraphRepository

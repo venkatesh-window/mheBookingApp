@@ -47,6 +47,15 @@ public sealed class MheController : ControllerBase
     [HttpGet("types")]
     public async Task<ActionResult<IReadOnlyList<MheTypeSummaryDto>>> GetTypes(CancellationToken ct) =>
         Ok(await _service.GetFactoryMheTypesAsync(ct));
+
+    [HttpGet("availability")]
+    public async Task<ActionResult<ScheduledAvailabilityResponseDto>> SearchScheduledAvailability(
+        [FromQuery] DateTimeOffset scheduledStartAt,
+        [FromQuery] int durationMinutes = 30,
+        [FromQuery] Guid? mheTypeId = null,
+        [FromQuery] decimal? requiredCapacityKg = null,
+        CancellationToken ct = default) =>
+        Ok(await _service.SearchScheduledAvailabilityAsync(scheduledStartAt, durationMinutes, mheTypeId, requiredCapacityKg, ct));
 }
 
 [ApiController]

@@ -26,10 +26,49 @@ public static class MheCatalogSeeder
     private static readonly SeedTypeSpec[] MheTypeSpecs =
     [
         new("FORKLIFT", "Forklift", "Counterbalance industrial forklift for heavy pallet and crate handling.", 1000m, 5000m, 3.5, "forklift"),
-        new("ORDER_PICKER", "Order Picker", "High-reach order picker for elevated racking and bin picking.", 500m, 2000m, 3.0, "reach-truck"),
-        new("PALLET_JACK", "Pallet Jack", "Powered pallet jack for rapid dock-to-staging horizontal transport.", 500m, 2500m, 2.5, "pallet-truck"),
-        new("SIDE_LOADER", "Side Loader", "Narrow-aisle side loader for long bar, sheet, and bulk material loads.", 1500m, 6000m, 3.2, "forklift"),
-        new("WALKIE_STACKER", "Walkie Stacker", "Compact electric walkie stacker for tight aisle stacking and bay staging.", 500m, 2000m, 2.2, "pallet-truck")
+        new("TUGGER", "Tugger", "Industrial tugger tractor for train and cart material movement.", 500m, 3500m, 3.2, "forklift"),
+        new("TOW_TRUCK", "Tow-truck", "Heavy yard tow truck for trailer and bulk carrier haulage.", 1500m, 6000m, 3.0, "forklift"),
+        new("STACKER", "Stacker", "Electric stacker for aisle lifting and staging operations.", 500m, 2500m, 2.4, "pallet-truck"),
+        new("HIGH_REACH", "High reach", "High-reach truck for elevated warehouse racking and retrieval.", 500m, 2500m, 3.0, "reach-truck"),
+        new("OTHERS", "Others", "Specialized auxiliary material handling equipment.", 500m, 5000m, 2.5, "forklift")
+    ];
+
+    private static readonly HashSet<string> LegacyDeprecatedTypeCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ORDER_PICKER",
+        "PALLET_JACK",
+        "SIDE_LOADER",
+        "WALKIE_STACKER"
+    };
+
+    private static readonly (string Suffix, string Name, LocationType Type, double LatOffset, double LonOffset)[] PlaceSpecs =
+    [
+        ("01", "Pt ware house", LocationType.Warehouse, 0.0002, 0.0002),
+        ("02", "Pt yard", LocationType.Staging, 0.0005, 0.0002),
+        ("03", "Pt supermarket", LocationType.Staging, 0.0008, 0.0002),
+        ("04", "Bay 6", LocationType.Bay, 0.0002, 0.0006),
+        ("05", "Bay 7", LocationType.Bay, 0.0005, 0.0006),
+        ("06", "Bay 8", LocationType.Bay, 0.0008, 0.0006),
+        ("07", "Bay 9", LocationType.Bay, 0.0011, 0.0006),
+        ("08", "Bay 10", LocationType.Bay, 0.0014, 0.0006),
+        ("09", "Pain shop", LocationType.AssemblyLine, 0.0011, 0.0002),
+        ("10", "Bay everything", LocationType.Bay, 0.0014, 0.0002),
+        ("11", "Lsc 1 warehouse", LocationType.Warehouse, -0.0003, 0.0004),
+        ("12", "Lsc 2 warehouse", LocationType.Warehouse, -0.0006, 0.0004),
+        ("13", "Lsc 3 warehouse", LocationType.Warehouse, -0.0009, 0.0004),
+        ("14", "Sfo dock", LocationType.Dock, -0.0003, -0.0004),
+        ("15", "Lsc 2 dock", LocationType.Dock, -0.0006, -0.0004),
+        ("16", "Lsc 1 dock", LocationType.Dock, -0.0009, -0.0004),
+        ("17", "Lsc 3 dock", LocationType.Dock, -0.0012, -0.0004),
+        ("18", "Lsc 4 warehouse", LocationType.Warehouse, -0.0012, 0.0004),
+        ("19", "Body yard", LocationType.Staging, 0.0004, -0.0005),
+        ("20", "Engine yard", LocationType.Staging, 0.0008, -0.0005),
+        ("21", "Old shipment area", LocationType.Dock, 0.0012, -0.0005),
+        ("22", "New shipment area", LocationType.Dock, 0.0016, -0.0005),
+        ("23", "Tyre yard", LocationType.Staging, 0.0004, -0.0010),
+        ("24", "Oht vse", LocationType.AssemblyLine, 0.0008, -0.0010),
+        ("25", "ILC H2k - 1", LocationType.Warehouse, -0.0004, -0.0010),
+        ("26", "ILC H2k - 2", LocationType.Warehouse, -0.0008, -0.0010)
     ];
 
     private static readonly SeedFactorySpec[] FactorySpecs =
@@ -42,10 +81,11 @@ public static class MheCatalogSeeder
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12345", "12346"],
-                ["ORDER_PICKER"] = ["12347", "12348"],
-                ["PALLET_JACK"] = ["12349", "12350"],
-                ["SIDE_LOADER"] = ["12351", "12352"],
-                ["WALKIE_STACKER"] = ["12353", "12354"]
+                ["HIGH_REACH"] = ["12347", "12348"],
+                ["TUGGER"] = ["12349", "12350"],
+                ["TOW_TRUCK"] = ["12351", "12352"],
+                ["STACKER"] = ["12353", "12354"],
+                ["OTHERS"] = ["12385"]
             }),
         new(
             "2",
@@ -55,10 +95,11 @@ public static class MheCatalogSeeder
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12355", "12356"],
-                ["ORDER_PICKER"] = ["12357", "12358"],
-                ["PALLET_JACK"] = ["12359", "12360"],
-                ["SIDE_LOADER"] = ["12361", "12362"],
-                ["WALKIE_STACKER"] = ["12363", "12364"]
+                ["HIGH_REACH"] = ["12357", "12358"],
+                ["TUGGER"] = ["12359", "12360"],
+                ["TOW_TRUCK"] = ["12361", "12362"],
+                ["STACKER"] = ["12363", "12364"],
+                ["OTHERS"] = ["12386"]
             }),
         new(
             "3",
@@ -68,10 +109,11 @@ public static class MheCatalogSeeder
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12365", "12366"],
-                ["ORDER_PICKER"] = ["12367", "12368"],
-                ["PALLET_JACK"] = ["12369", "12370"],
-                ["SIDE_LOADER"] = ["12371", "12372"],
-                ["WALKIE_STACKER"] = ["12373", "12374"]
+                ["HIGH_REACH"] = ["12367", "12368"],
+                ["TUGGER"] = ["12369", "12370"],
+                ["TOW_TRUCK"] = ["12371", "12372"],
+                ["STACKER"] = ["12373", "12374"],
+                ["OTHERS"] = ["12387"]
             }),
         new(
             "4",
@@ -81,10 +123,11 @@ public static class MheCatalogSeeder
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12375", "12376"],
-                ["ORDER_PICKER"] = ["12377", "12378"],
-                ["PALLET_JACK"] = ["12379", "12380"],
-                ["SIDE_LOADER"] = ["12381", "12382"],
-                ["WALKIE_STACKER"] = ["12383", "12384"]
+                ["HIGH_REACH"] = ["12377", "12378"],
+                ["TUGGER"] = ["12379", "12380"],
+                ["TOW_TRUCK"] = ["12381", "12382"],
+                ["STACKER"] = ["12383", "12384"],
+                ["OTHERS"] = ["12388"]
             })
     ];
 
@@ -199,7 +242,18 @@ public static class MheCatalogSeeder
 
         foreach (var ts in MheTypeSpecs)
         {
-            if (existing.ContainsKey(ts.Code)) continue;
+            if (existing.TryGetValue(ts.Code, out var found))
+            {
+                if (!found.IsActive || found.Name != ts.Name || found.IconKey != ts.IconKey)
+                {
+                    found.IsActive = true;
+                    found.Name = ts.Name;
+                    found.Description = ts.Description;
+                    found.IconKey = ts.IconKey;
+                    await db.SaveChangesAsync(ct);
+                }
+                continue;
+            }
 
             var entity = new MheType
             {
@@ -218,6 +272,15 @@ public static class MheCatalogSeeder
             existing[ts.Code] = entity;
         }
 
+        foreach (var legacyCode in LegacyDeprecatedTypeCodes)
+        {
+            if (existing.TryGetValue(legacyCode, out var legacy) && legacy.IsActive)
+            {
+                legacy.IsActive = false;
+                await db.SaveChangesAsync(ct);
+            }
+        }
+
         return existing;
     }
 
@@ -229,33 +292,45 @@ public static class MheCatalogSeeder
         var lat = factory.CenterLatitude;
         var lon = factory.CenterLongitude;
 
-        var locDefs = new[]
+        var legacyLocCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            (Code: $"F{factory.Code}-STAGE", Name: $"{factory.Name} — Central Staging", Type: LocationType.Staging, Zone: "Staging", Lat: lat, Lon: lon),
-            (Code: $"F{factory.Code}-DOCK-A", Name: $"{factory.Name} — Receiving Dock A", Type: LocationType.Dock, Zone: "North Dock", Lat: lat + 0.0006, Lon: lon + 0.0005),
-            (Code: $"F{factory.Code}-LINE-B", Name: $"{factory.Name} — Assembly Line B", Type: LocationType.AssemblyLine, Zone: "Assembly", Lat: lat - 0.0010, Lon: lon + 0.0009),
-            (Code: $"F{factory.Code}-SHIP-C", Name: $"{factory.Name} — Shipping Bay C", Type: LocationType.Bay, Zone: "Shipping", Lat: lat + 0.0014, Lon: lon - 0.0012)
+            $"F{factory.Code}-STAGE",
+            $"F{factory.Code}-DOCK-A",
+            $"F{factory.Code}-LINE-B",
+            $"F{factory.Code}-SHIP-C"
         };
 
-        var existingCodes = (await db.FactoryLocations
+        var existingLocations = await db.FactoryLocations
             .IgnoreQueryFilters()
             .Where(l => l.FactoryId == factory.Id)
-            .Select(l => l.Code)
-            .ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToListAsync(ct);
 
-        foreach (var ld in locDefs)
+        foreach (var loc in existingLocations)
         {
-            if (existingCodes.Contains(ld.Code)) continue;
+            if (legacyLocCodes.Contains(loc.Code) && loc.IsActive)
+            {
+                loc.IsActive = false;
+                loc.IsPickupAllowed = false;
+                loc.IsDropAllowed = false;
+            }
+        }
+
+        var existingLocMap = existingLocations.ToDictionary(l => l.Code, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var ps in PlaceSpecs)
+        {
+            var code = $"F{factory.Code}-{ps.Suffix}";
+            if (existingLocMap.ContainsKey(code)) continue;
+
             db.FactoryLocations.Add(new FactoryLocation
             {
                 FactoryId = factory.Id,
-                Code = ld.Code,
-                Name = ld.Name,
-                LocationType = ld.Type,
-                ZoneName = ld.Zone,
-                Latitude = ld.Lat,
-                Longitude = ld.Lon,
+                Code = code,
+                Name = ps.Name,
+                LocationType = ps.Type,
+                ZoneName = "Factory Yard",
+                Latitude = lat + ps.LatOffset,
+                Longitude = lon + ps.LonOffset,
                 IsPickupAllowed = true,
                 IsDropAllowed = true,
                 IsActive = true
@@ -269,26 +344,28 @@ public static class MheCatalogSeeder
             .ToListAsync(ct))
             .ToDictionary(n => n.NodeCode, StringComparer.OrdinalIgnoreCase);
 
-        for (var i = 0; i < locDefs.Length; i++)
+        var placeNodes = new List<FactoryRoadNode>(PlaceSpecs.Length);
+        foreach (var ps in PlaceSpecs)
         {
-            var ld = locDefs[i];
-            var nodeCode = $"F{factory.Code}-N{i + 1}";
-            if (existingNodes.ContainsKey(nodeCode)) continue;
-
-            var node = new FactoryRoadNode
+            var nodeCode = $"F{factory.Code}-RN-{ps.Suffix}";
+            if (!existingNodes.TryGetValue(nodeCode, out var node))
             {
-                FactoryId = factory.Id,
-                NodeCode = nodeCode,
-                Name = ld.Name,
-                NodeType = RoadNodeType.StationEntry,
-                Latitude = ld.Lat,
-                Longitude = ld.Lon,
-                IsRestrictedZone = false,
-                IsActive = true
-            };
-            db.FactoryRoadNodes.Add(node);
-            await db.SaveChangesAsync(ct);
-            existingNodes[nodeCode] = node;
+                node = new FactoryRoadNode
+                {
+                    FactoryId = factory.Id,
+                    NodeCode = nodeCode,
+                    Name = ps.Name,
+                    NodeType = RoadNodeType.StationEntry,
+                    Latitude = lat + ps.LatOffset,
+                    Longitude = lon + ps.LonOffset,
+                    IsRestrictedZone = false,
+                    IsActive = true
+                };
+                db.FactoryRoadNodes.Add(node);
+                await db.SaveChangesAsync(ct);
+                existingNodes[nodeCode] = node;
+            }
+            placeNodes.Add(node);
         }
 
         var existingEdges = (await db.FactoryRoadEdges
@@ -298,25 +375,12 @@ public static class MheCatalogSeeder
             .ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var pairs = new[]
+        void TryAddEdge(string suffix, FactoryRoadNode a, FactoryRoadNode b)
         {
-            ("E1", $"F{factory.Code}-N1", $"F{factory.Code}-N2"),
-            ("E2", $"F{factory.Code}-N1", $"F{factory.Code}-N3"),
-            ("E3", $"F{factory.Code}-N1", $"F{factory.Code}-N4"),
-            ("E4", $"F{factory.Code}-N2", $"F{factory.Code}-N3"),
-            ("E5", $"F{factory.Code}-N3", $"F{factory.Code}-N4"),
-            ("E6", $"F{factory.Code}-N2", $"F{factory.Code}-N4")
-        };
+            var edgeCode = $"F{factory.Code}-RE-{suffix}";
+            if (!existingEdges.Add(edgeCode)) return;
 
-        foreach (var (suffix, fromCode, toCode) in pairs)
-        {
-            var edgeCode = $"F{factory.Code}-{suffix}";
-            if (existingEdges.Contains(edgeCode)) continue;
-
-            var a = existingNodes[fromCode];
-            var b = existingNodes[toCode];
             var dist = Math.Max(10.0, GeoMath.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude));
-
             db.FactoryRoadEdges.Add(new FactoryRoadEdge
             {
                 FactoryId = factory.Id,
@@ -330,6 +394,18 @@ public static class MheCatalogSeeder
                 IsRestrictedZone = false,
                 SpeedLimitMps = 4.0
             });
+        }
+
+        // Connect all 26 places in a bidirectional loop + hub shortcuts for valid A* routes everywhere
+        for (var i = 0; i < placeNodes.Count; i++)
+        {
+            var next = (i + 1) % placeNodes.Count;
+            TryAddEdge($"LOOP-{i + 1}", placeNodes[i], placeNodes[next]);
+
+            if (i >= 2)
+            {
+                TryAddEdge($"HUB-{i + 1}", placeNodes[0], placeNodes[i]);
+            }
         }
         await db.SaveChangesAsync(ct);
     }

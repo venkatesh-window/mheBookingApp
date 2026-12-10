@@ -26,25 +26,22 @@ describe('HomeBookingComponent', () => {
     localStorage.clear();
   });
 
-  it('should load factory locations and MHE types and validate distinct pickup/drop', () => {
-    const fixture = TestBed.createComponent(HomeBookingComponent);
-    fixture.detectChanges();
-
+  function flushInitialData(): void {
     const ctxReq = httpMock.expectOne((r) => r.url.endsWith('/factory/context'));
     ctxReq.flush({
       factoryId: 'fac-1',
-      factoryCode: 'TEST_FAC',
-      factoryName: 'Test Plant',
+      factoryCode: '1',
+      factoryName: 'Factory 1',
       timezone: 'UTC',
-      centerLatitude: 0,
-      centerLongitude: 0,
-      geofenceRadiusMeters: 1500,
+      centerLatitude: 40.6936,
+      centerLongitude: -89.5890,
+      geofenceRadiusMeters: 2500,
       contextType: 'USER_PORTAL',
       dispatchConfig: {
         initialRadiusMeters: 100,
         radiusIncrementMeters: 100,
         expansionIntervalSeconds: 13,
-        maxRadiusMeters: 1000,
+        maxRadiusMeters: 2000,
         scheduledReleaseLeadMinutes: 15,
         scheduledBookingGraceMinutes: 30,
         otpTtlSeconds: 300,
@@ -63,23 +60,23 @@ describe('HomeBookingComponent', () => {
     locReq.flush([
       {
         id: 'loc-1',
-        code: 'D1',
-        name: 'Dock 1',
-        locationType: 'DOCK',
-        zoneName: 'Zone A',
-        latitude: 0.0005,
-        longitude: 0.0005,
+        code: 'F1-01',
+        name: 'Pt ware house',
+        locationType: 'WAREHOUSE',
+        zoneName: 'Factory Yard',
+        latitude: 40.6938,
+        longitude: -89.5888,
         isPickupAllowed: true,
         isDropAllowed: true
       },
       {
         id: 'loc-2',
-        code: 'B2',
-        name: 'Bay 2',
-        locationType: 'BAY',
-        zoneName: 'Zone B',
-        latitude: 0.0015,
-        longitude: 0.0015,
+        code: 'F1-14',
+        name: 'Sfo dock',
+        locationType: 'DOCK',
+        zoneName: 'Factory Yard',
+        latitude: 40.6933,
+        longitude: -89.5894,
         isPickupAllowed: true,
         isDropAllowed: true
       }
@@ -88,31 +85,102 @@ describe('HomeBookingComponent', () => {
     const mheReq = httpMock.expectOne((r) => r.url.endsWith('/mhe/types'));
     mheReq.flush([
       {
-        id: 'mhe-1',
-        code: 'FL3T',
-        name: 'Forklift 3T',
-        description: 'Counterbalance lift',
-        minCapacityKg: 1500,
-        maxCapacityKg: 3000,
-        defaultSpeedMps: 2.8,
+        id: 'mhe-fl',
+        code: 'FORKLIFT',
+        name: 'Forklift',
+        description: 'Forklift',
+        minCapacityKg: 1000,
+        maxCapacityKg: 5000,
+        defaultSpeedMps: 3.5,
         iconKey: 'forklift',
-        totalOperationalUnits: 4,
+        totalOperationalUnits: 2,
+        currentlyAvailableUnits: 2
+      },
+      {
+        id: 'mhe-tug',
+        code: 'TUGGER',
+        name: 'Tugger',
+        description: 'Tugger',
+        minCapacityKg: 500,
+        maxCapacityKg: 3500,
+        defaultSpeedMps: 3.2,
+        iconKey: 'forklift',
+        totalOperationalUnits: 2,
         currentlyAvailableUnits: 2
       }
     ]);
+  }
 
+  it('should render dropdowns only (no map, GPS buttons, cards, or requesting station) and validate distinct places', () => {
+    const fixture = TestBed.createComponent(HomeBookingComponent);
     fixture.detectChanges();
+    flushInitialData();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('app-factory-map')).toBeNull();
+    expect(el.textContent).not.toContain('Pick Pickup on Map');
+    expect(el.textContent).not.toContain('Pick Drop on Map');
+    expect(el.textContent).not.toContain('Use My GPS');
+    expect(el.textContent).not.toContain('Requesting Station');
+    expect(el.querySelector('#mheCategory')).not.toBeNull();
+    expect(el.querySelector('#pickupLocation')).not.toBeNull();
+    expect(el.querySelector('#dropLocation')).not.toBeNull();
+    expect(el.textContent).toContain('Book Now');
+    expect(el.textContent).not.toContain('Book Immediately');
+
     const cmp = fixture.componentInstance;
-    expect(cmp.mheTypes().length).toBe(1);
+    expect(cmp.orderedMheTypes().map((m) => m.name)).toEqual(['Forklift', 'Tugger']);
     expect(cmp.locations().length).toBe(2);
 
     // Same location validation
-    cmp.setPickupFromLocation(cmp.locations()[0]);
-    cmp.setDropFromLocation(cmp.locations()[0]);
+    cmp.onPickupSelect('loc-1');
+    cmp.onDropSelect('loc-1');
     expect(cmp.sameLocationError()).toBeTrue();
 
     // Distinct location
-    cmp.setDropFromLocation(cmp.locations()[1]);
+    cmp.onDropSelect('loc-2');
     expect(cmp.sameLocationError()).toBeFalse();
+  });
+
+  it('should search available vehicles with no conflicting bookings for Schedule Later', () => {
+    const fixture = TestBed.createComponent(HomeBookingComponent);
+    fixture.detectChanges();
+    flushInitialData();
+    fixture.detectChanges();
+
+    const cmp = fixture.componentInstance;
+    cmp.setBookingType('SCHEDULED');
+
+    const future = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const localVal = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}T${pad(future.getHours())}:${pad(future.getMinutes())}`;
+    cmp.form.patchValue({ scheduledStartLocal: localVal, estimatedDurationMinutes: 45 });
+    cmp.searchScheduledVehicles(true);
+
+    const availReq = httpMock.expectOne((r) => r.url.endsWith('/mhe/availability'));
+    expect(availReq.request.params.get('durationMinutes')).toBe('45');
+    expect(availReq.request.params.get('mheTypeId')).toBe('mhe-fl');
+    availReq.flush({
+      windowStartUtc: future.toISOString(),
+      windowEndUtc: new Date(future.getTime() + 45 * 60000).toISOString(),
+      totalMatchingOperationalVehicles: 2,
+      allocatedBookingsInWindow: 0,
+      unassignedScheduledBookingsInWindow: 0,
+      netAvailableVehicleCount: 2,
+      qualifiedDriversCount: 2,
+      canSchedule: true,
+      summaryMessage: '2 slot(s) free with no conflicting bookings during the scheduled window.',
+      availableVehicles: [
+        { assetId: 'a1', assetNumber: '12345', mheTypeId: 'mhe-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', capacityKg: 5000 },
+        { assetId: 'a2', assetNumber: '12346', mheTypeId: 'mhe-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', capacityKg: 5000 }
+      ]
+    });
+
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('#12345');
+    expect(el.textContent).toContain('#12346');
+    expect(el.textContent).toContain('2 free slot(s)');
   });
 });

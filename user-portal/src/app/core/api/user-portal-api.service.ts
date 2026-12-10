@@ -13,6 +13,7 @@ import {
   PilotFeedbackItem,
   CreatePilotFeedbackRequest,
   RouteDetails,
+  ScheduledAvailabilityResponse,
   TrackingSnapshot,
   UserPickupOtpResponse
 } from '../models/user-portal.models';
@@ -51,6 +52,22 @@ export class UserPortalApiService {
 
   getMheTypes(): Observable<MheTypeSummary[]> {
     return this.http.get<MheTypeSummary[]>(`${this.baseUrl}/mhe/types`);
+  }
+
+  searchScheduledAvailability(
+    scheduledStartAtIso: string,
+    durationMinutes: number,
+    mheTypeId?: string | null,
+    requiredCapacityKg?: number | null
+  ): Observable<ScheduledAvailabilityResponse> {
+    let params = new HttpParams()
+      .set('scheduledStartAt', scheduledStartAtIso)
+      .set('durationMinutes', String(durationMinutes));
+    if (mheTypeId) params = params.set('mheTypeId', mheTypeId);
+    if (requiredCapacityKg !== null && requiredCapacityKg !== undefined && requiredCapacityKg > 0) {
+      params = params.set('requiredCapacityKg', String(requiredCapacityKg));
+    }
+    return this.http.get<ScheduledAvailabilityResponse>(`${this.baseUrl}/mhe/availability`, { params });
   }
 
   createBooking(payload: CreateBookingRequest, idempotencyKey?: string): Observable<BookingResponse> {

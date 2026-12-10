@@ -84,3 +84,23 @@ public sealed record ProvisionTokenResponseDto(
     string? AdminRole = null);
 
 public sealed record RoadEdgeStatusUpdateDto(string RoadStatus);
+
+public sealed record ScheduledAvailableVehicleDto(
+    Guid AssetId,
+    string AssetNumber,
+    Guid MheTypeId,
+    string MheTypeCode,
+    string MheTypeName,
+    decimal CapacityKg);
+
+public sealed record ScheduledAvailabilityResponseDto(
+    DateTimeOffset WindowStartUtc,
+    DateTimeOffset WindowEndUtc,
+    int TotalMatchingOperationalVehicles,
+    int AllocatedBookingsInWindow,
+    int UnassignedScheduledBookingsInWindow,
+    int NetAvailableVehicleCount,
+    int QualifiedDriversCount,
+    bool CanSchedule,
+    string SummaryMessage,
+    IReadOnlyList<ScheduledAvailableVehicleDto> AvailableVehicles);

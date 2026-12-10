@@ -131,12 +131,17 @@ public sealed class OpenAccessModeIntegrationTests
         var asset12345 = boot.MheAssets.First(a => a.AssetNumber == "12345");
         var asset12355 = boot.MheAssets.First(a => a.AssetNumber == "12355");
         var asset12384 = boot.MheAssets.First(a => a.AssetNumber == "12384");
+        var asset12385 = boot.MheAssets.First(a => a.AssetNumber == "12385");
 
         Assert.Equal(fac1.Id, asset12345.FactoryId);
         Assert.Equal("Forklift", asset12345.MheTypeName);
         Assert.Equal(fac2.Id, asset12355.FactoryId);
         Assert.Equal("4", boot.Factories.First(f => f.Id == asset12384.FactoryId).Code);
-        Assert.Equal("Walkie Stacker", asset12384.MheTypeName);
+        Assert.Equal("Stacker", asset12384.MheTypeName);
+        Assert.Equal("Others", asset12385.MheTypeName);
+
+        var f1TypeNames = boot.MheTypes.Where(t => t.FactoryId == fac1.Id).Select(t => t.Name).ToList();
+        Assert.Equal(["Forklift", "High reach", "Others", "Stacker", "Tow-truck", "Tugger"], f1TypeNames.OrderBy(n => n).ToList());
 
         // Cross-factory MHE check-in must be rejected (MHE 12355 belongs to Factory 2, not Factory 1)
         var crossCheckIn = await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
@@ -200,14 +205,57 @@ public sealed class OpenAccessModeIntegrationTests
         })).Content.ReadFromJsonAsync<OpenDriverCheckInResponseDto>(JsonOpts);
         Assert.NotNull(checkIn);
 
-        // 2. User Portal loads Factory 1 locations and MHE types
+        // 2. User Portal loads Factory 1 26 places and 6 MHE categories
         using var locsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
         locsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
         locsReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
         var locs = await (await client.SendAsync(locsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
-        Assert.True(locs!.Count >= 2);
-        var pickup = locs.First(l => l.Code == "F1-DOCK-A");
-        var drop = locs.First(l => l.Code == "F1-LINE-B");
+        Assert.Equal(26, locs!.Count);
+        Assert.Equal("Pt ware house", locs[0].Name);
+        Assert.Equal("ILC H2k - 2", locs[25].Name);
+        var pickup = locs.First(l => l.Name == "Bay 7");
+        var drop = locs.First(l => l.Name == "Sfo dock");
+
+        // 2b. Scheduled availability search finds both unbooked Forklifts for a future time window
+        var schedStart = DateTimeOffset.UtcNow.AddHours(3);
+        using var availReq = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStart.ToString("O"))}&durationMinutes=30&mheTypeId={asset12345.MheTypeId}");
+        availReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        availReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        var availDto = await (await client.SendAsync(availReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
+        Assert.NotNull(availDto);
+        Assert.True(availDto!.CanSchedule);
+        Assert.Equal(2, availDto.NetAvailableVehicleCount);
+        Assert.Contains(availDto.AvailableVehicles, v => v.AssetNumber == "12345");
+        Assert.Contains(availDto.AvailableVehicles, v => v.AssetNumber == "12346");
+
+        // Booking a scheduled slot reduces free capacity in that scheduled window from 2 -> 1 without occupying drivers right now
+        using var schedBookReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bookings");
+        schedBookReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        schedBookReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        schedBookReq.Content = JsonContent.Create(new
+        {
+            mheTypeId = asset12345.MheTypeId,
+            bookingType = "SCHEDULED",
+            scheduledStartAt = schedStart,
+            estimatedDurationMinutes = 30,
+            pickup = new { factoryLocationId = pickup.Id, label = pickup.Name, latitude = pickup.Latitude, longitude = pickup.Longitude },
+            drop = new { factoryLocationId = drop.Id, label = drop.Name, latitude = drop.Latitude, longitude = drop.Longitude }
+        });
+        var schedCreatedResp = await client.SendAsync(schedBookReq);
+        Assert.Equal(HttpStatusCode.Created, schedCreatedResp.StatusCode);
+        var schedCreated = await schedCreatedResp.Content.ReadFromJsonAsync<BookingResponseDto>(JsonOpts);
+        Assert.Equal("CREATED", schedCreated!.Status);
+        Assert.Null(schedCreated.AllocatedMheAsset);
+
+        using var availAfterSchedReq = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStart.ToString("O"))}&durationMinutes=30&mheTypeId={asset12345.MheTypeId}");
+        availAfterSchedReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        availAfterSchedReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        var availAfterSched = await (await client.SendAsync(availAfterSchedReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
+        Assert.Equal(1, availAfterSched!.NetAvailableVehicleCount);
 
         // 3. User books Forklift immediately
         using var bookReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bookings");
