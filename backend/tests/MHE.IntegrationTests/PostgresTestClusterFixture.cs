@@ -144,6 +144,7 @@ public sealed class MheApiFactory : WebApplicationFactory<Program>
             ["ConnectionStrings:DefaultConnection"] = _connectionString,
             ["Database:SeedDefaultCatalogOnStartup"] = "false",
             ["ContextAuth:RequireAuthentication"] = "true",
+            ["Dispatch:UnlimitedSearchUntilAccepted"] = "false",
             ["ContextAuth:SigningKey"] = PostgresTestClusterFixture.SigningKey,
             ["ContextAuth:AdminBootstrapKey"] = PostgresTestClusterFixture.AdminBootstrapKey,
             ["Redis:Enabled"] = "false",

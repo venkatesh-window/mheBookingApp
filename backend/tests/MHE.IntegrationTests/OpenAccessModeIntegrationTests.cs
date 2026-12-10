@@ -103,6 +103,7 @@ public sealed class OpenAccessModeIntegrationTests
             extraConfig: new Dictionary<string, string?>
             {
                 ["ContextAuth:RequireAuthentication"] = "false",
+                ["Dispatch:UnlimitedSearchUntilAccepted"] = "true",
                 ["Database:SeedDefaultCatalogOnStartup"] = "true"
             });
 
@@ -182,6 +183,7 @@ public sealed class OpenAccessModeIntegrationTests
             extraConfig: new Dictionary<string, string?>
             {
                 ["ContextAuth:RequireAuthentication"] = "false",
+                ["Dispatch:UnlimitedSearchUntilAccepted"] = "true",
                 ["Database:SeedDefaultCatalogOnStartup"] = "true"
             });
 
@@ -295,6 +297,16 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.Equal(HttpStatusCode.Created, createdResp.StatusCode);
         var created = await createdResp.Content.ReadFromJsonAsync<BookingResponseDto>(JsonOpts);
         Assert.NotNull(created);
+
+        // 3b. User Portal live search map fetches checked-in available Factory 1 vehicles (#12345)
+        using var vehReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/bookings/{created!.BookingId}/available-vehicles");
+        vehReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        vehReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        var vehResp = await client.SendAsync(vehReq);
+        Assert.Equal(HttpStatusCode.OK, vehResp.StatusCode);
+        var nearbyVehicles = await vehResp.Content.ReadFromJsonAsync<List<SearchingAvailableVehicleDto>>(JsonOpts);
+        Assert.NotNull(nearbyVehicles);
+        Assert.Contains(nearbyVehicles!, v => v.AssetNumber == "12345" && v.MheTypeName == "Forklift");
 
         // 4. Wait up to 8s for DynamicDispatchWorker to push offer to OP-12345
         List<IncomingBookingRequestDto> pending = [];

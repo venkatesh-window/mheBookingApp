@@ -14,6 +14,7 @@ import {
   CreatePilotFeedbackRequest,
   RouteDetails,
   ScheduledAvailabilityResponse,
+  SearchingAvailableVehicle,
   TrackingSnapshot,
   UserPickupOtpResponse
 } from '../models/user-portal.models';
@@ -84,6 +85,10 @@ export class UserPortalApiService {
 
   getBooking(bookingId: string): Observable<BookingResponse> {
     return this.http.get<BookingResponse>(`${this.baseUrl}/bookings/${bookingId}`);
+  }
+
+  getAvailableVehicles(bookingId: string): Observable<SearchingAvailableVehicle[]> {
+    return this.http.get<SearchingAvailableVehicle[]>(`${this.baseUrl}/bookings/${bookingId}/available-vehicles`);
   }
 
   cancelBooking(bookingId: string, reason: string): Observable<BookingResponse> {

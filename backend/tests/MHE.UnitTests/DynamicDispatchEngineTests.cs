@@ -73,6 +73,78 @@ public sealed class DynamicDispatchEngineTests
         Assert.Contains(bookingId, notifier.NoDriverFoundBookings);
     }
 
+    [Fact]
+    public async Task ProcessDueExpansions_WhenUnlimitedSearchEnabled_NeverExpiresAndMatchesLateDriver()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+        var factoryId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var lateDriver = new EligibleDriverCandidate(Guid.NewGuid(), "D_LATE", 0.001, 0.0, 150.0);
+
+        var byRadius = new Dictionary<int, List<EligibleDriverCandidate>>
+        {
+            [100] = [],
+            [200] = [],
+            [300] = []
+        };
+
+        var repo = new InMemoryDispatchRepo(new DueDispatchBooking(
+            bookingId,
+            "CAT-UNLIM-01",
+            factoryId,
+            Guid.NewGuid(),
+            "FORKLIFT",
+            "Forklift",
+            null,
+            1,
+            100,
+            clock.UtcNow,
+            0.0,
+            0.0,
+            new BookingLocationDto("PICKUP", null, "Pt ware house", 0.0, 0.0),
+            new BookingLocationDto("DROP", null, "Sfo dock", 0.002, 0.002),
+            InitialRadiusMeters: 100,
+            RadiusIncrementMeters: 100,
+            ExpansionIntervalSeconds: 13,
+            MaxRadiusMeters: 300,
+            DriverHeartbeatTtlSeconds: 86400,
+            ReNotifyAfterRejection: false),
+            byRadius);
+
+        var notifier = new RecordingNotifier();
+        var engine = new DynamicDispatchEngine(
+            repo,
+            notifier,
+            clock,
+            new NullAuditLogger(),
+            NullLogger<DynamicDispatchEngine>.Instance,
+            dispatchOptions: new DispatchOptions { UnlimitedSearchUntilAccepted = true });
+
+        await engine.ProcessImmediateSweepAsync(bookingId);
+        clock.AdvanceSeconds(13);
+        await engine.ProcessDueExpansionsAsync(); // 200m
+        clock.AdvanceSeconds(13);
+        await engine.ProcessDueExpansionsAsync(); // 300m
+
+        // Exceed MaxRadiusMeters multiple intervals -> MUST NOT mark DRIVER_NOT_FOUND
+        clock.AdvanceSeconds(13);
+        await engine.ProcessDueExpansionsAsync();
+        clock.AdvanceSeconds(13);
+        await engine.ProcessDueExpansionsAsync();
+
+        Assert.False(repo.MarkedDriverNotFound);
+        Assert.Equal(300, repo.CurrentRadius);
+        Assert.Empty(notifier.NoDriverFoundBookings);
+
+        // Late operator checks in after max radius ticks -> receives offer cleanly
+        byRadius[300] = [lateDriver];
+        clock.AdvanceSeconds(13);
+        await engine.ProcessDueExpansionsAsync();
+
+        Assert.Single(notifier.OffersSent);
+        Assert.Equal(lateDriver.DriverId, notifier.OffersSent[0].DriverId);
+    }
+
     private sealed class TestClock : IClock
     {
         public DateTimeOffset UtcNow { get; private set; }

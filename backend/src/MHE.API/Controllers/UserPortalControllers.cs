@@ -130,6 +130,12 @@ public sealed class BookingsController : ControllerBase
     public async Task<ActionResult<BookingResponseDto>> GetBooking(Guid bookingId, CancellationToken ct) =>
         Ok(await _bookingService.GetBookingAsync(bookingId, ct));
 
+    [HttpGet("{bookingId:guid}/available-vehicles")]
+    public async Task<ActionResult<IReadOnlyList<SearchingAvailableVehicleDto>>> GetAvailableVehicles(
+        Guid bookingId,
+        CancellationToken ct) =>
+        Ok(await _bookingService.GetAvailableVehiclesAsync(bookingId, ct));
+
     [HttpPost("{bookingId:guid}/cancel")]
     public async Task<ActionResult<BookingResponseDto>> CancelBooking(
         Guid bookingId,

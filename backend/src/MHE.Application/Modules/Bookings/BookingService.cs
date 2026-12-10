@@ -48,6 +48,11 @@ public interface IBookingRepository
         DateTimeOffset utcNow,
         CancellationToken ct = default);
     Task AddDelayReportAsync(DelayReport report, CancellationToken ct = default);
+    Task<IReadOnlyList<SearchingAvailableVehicleDto>> GetAvailableVehiclesNearBookingAsync(
+        Guid factoryId,
+        Guid bookingId,
+        CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> GetSearchingBookingIdsAsync(Guid factoryId, CancellationToken ct = default);
 }
 
 public sealed class BookingService
@@ -301,6 +306,19 @@ public sealed class BookingService
         }
 
         return BookingMapper.ToUserSafeDto(booking, config, otpPlain);
+    }
+
+    public async Task<IReadOnlyList<SearchingAvailableVehicleDto>> GetAvailableVehiclesAsync(
+        Guid bookingId,
+        CancellationToken ct = default)
+    {
+        if (!_context.HasFactoryScope)
+            throw new AppDomainException("UNAUTHORIZED_CONTEXT", "Valid factory context is required.", 401);
+
+        var booking = await _bookings.GetBookingByIdAsync(_context.FactoryId, bookingId, ct)
+            ?? throw new AppDomainException("BOOKING_NOT_FOUND", "Booking was not found in your authorized factory.", 404);
+
+        return await _bookings.GetAvailableVehiclesNearBookingAsync(_context.FactoryId, booking.Id, ct);
     }
 
     public async Task<IReadOnlyList<BookingResponseDto>> ListBookingsAsync(

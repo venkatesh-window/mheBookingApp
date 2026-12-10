@@ -49,6 +49,15 @@ public static class DependencyInjection
             if (bool.TryParse(sec[nameof(ContextAuthOptions.RequireAuthentication)], out var requireAuth))
                 opts.RequireAuthentication = requireAuth;
         });
+        services.AddOptions<DispatchOptions>()
+            .Configure<IConfiguration>((opts, cfg) =>
+            {
+                var sec = cfg.GetSection(DispatchOptions.SectionName);
+                if (bool.TryParse(sec[nameof(DispatchOptions.UnlimitedSearchUntilAccepted)], out var unlimited))
+                    opts.UnlimitedSearchUntilAccepted = unlimited;
+            });
+        services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DispatchOptions>>().Value);
+
         services.AddOptions<ContextAuthOptions>()
             .Configure<IConfiguration>((opts, cfg) =>
             {

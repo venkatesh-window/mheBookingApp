@@ -211,6 +211,14 @@ export interface BookingSearchProgressContract {
   eligibleDriversNotifiedCount: number;
 }
 
+export interface SearchingAvailableVehicleContract {
+  assetNumber: string;
+  mheTypeName: string;
+  latitude: number;
+  longitude: number;
+  distanceFromPickupMeters: number;
+}
+
 export interface DriverProfileContract {
   driverId: string;
   driverCode: string;

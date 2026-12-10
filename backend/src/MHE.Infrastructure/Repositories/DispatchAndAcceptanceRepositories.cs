@@ -19,15 +19,18 @@ public sealed class DispatchRepository : IDispatchRepository
     private readonly MheDbContext _db;
     private readonly IPostGisCapabilityProbe _postGisProbe;
     private readonly IOptions<ContextAuthOptions> _authOptions;
+    private readonly IOptions<DispatchOptions> _dispatchOptions;
 
     public DispatchRepository(
         MheDbContext db,
         IPostGisCapabilityProbe postGisProbe,
-        IOptions<ContextAuthOptions>? authOptions = null)
+        IOptions<ContextAuthOptions>? authOptions = null,
+        IOptions<DispatchOptions>? dispatchOptions = null)
     {
         _db = db;
         _postGisProbe = postGisProbe;
         _authOptions = authOptions ?? Options.Create(new ContextAuthOptions());
+        _dispatchOptions = dispatchOptions ?? Options.Create(new DispatchOptions());
     }
 
     public async Task<int> ReleaseDueScheduledBookingsAsync(DateTimeOffset utcNow, CancellationToken ct = default)
@@ -390,14 +393,28 @@ public sealed class DispatchRepository : IDispatchRepository
         entity.NextRadiusExpansionAt = nextExpansionAt;
         entity.UpdatedAt = utcNow;
 
-        var existingNotified = (await _db.BookingDriverNotifications
+        var existingNotifications = await _db.BookingDriverNotifications
             .IgnoreQueryFilters()
             .Where(n => n.BookingId == booking.BookingId && n.DispatchAttemptNumber == booking.DispatchAttemptNumber)
+            .ToListAsync(ct);
+
+        if (_dispatchOptions.Value.UnlimitedSearchUntilAccepted)
+        {
+            foreach (var existing in existingNotifications.Where(n => n.ResponseStatus == DriverNotificationResponseStatus.Pending))
+            {
+                existing.ExpiresAt = null;
+            }
+        }
+
+        var existingNotified = existingNotifications
             .Select(n => n.DriverId)
-            .ToListAsync(ct))
             .ToHashSet();
 
         var newlyAdded = 0;
+        DateTimeOffset? offerExpiry = _dispatchOptions.Value.UnlimitedSearchUntilAccepted
+            ? null
+            : nextExpansionAt.AddSeconds(booking.ExpansionIntervalSeconds);
+
         foreach (var d in newlyMatchedDrivers)
         {
             if (existingNotified.Contains(d.DriverId)) continue;
@@ -412,7 +429,7 @@ public sealed class DispatchRepository : IDispatchRepository
                 DistanceMeters = d.DistanceMeters,
                 ResponseStatus = DriverNotificationResponseStatus.Pending,
                 NotifiedAt = utcNow,
-                ExpiresAt = nextExpansionAt.AddSeconds(booking.ExpansionIntervalSeconds)
+                ExpiresAt = offerExpiry
             });
             existingNotified.Add(d.DriverId);
             newlyAdded++;

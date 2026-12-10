@@ -1,9 +1,9 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { UserPortalApiService } from '../../core/api/user-portal-api.service';
 import { FactoryContextStore } from '../../core/auth/factory-context.store';
-import { BookingResponse } from '../../core/models/user-portal.models';
+import { BookingResponse, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
 import { UserSignalRService } from '../../core/realtime/user-signalr.service';
 import { FactoryMapComponent } from '../../shared/components/factory-map.component';
 import { IndustrialIconComponent } from '../../shared/components/industrial-icon.component';
@@ -14,108 +14,121 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
   imports: [RouterLink, IndustrialIconComponent, FactoryMapComponent],
   template: `
     @if (loading()) {
-      <div class="cat-card state-panel">Loading booking dispatch status...</div>
+      <div class="cat-card state-panel">Loading live map and booking details...</div>
     } @else {
       @if (booking(); as b) {
-      <div class="dispatch-layout">
-        <section class="cat-card map-card">
-          <div class="map-head">
-            <div>
-              <span class="ref-code">{{ b.bookingReference }}</span>
-              <h1>{{ statusHeadline(b.status) }}</h1>
-            </div>
-            <span class="status-pill" [class.warn]="b.status === 'SEARCHING_FOR_DRIVER'" [class.danger]="b.status === 'DRIVER_NOT_FOUND' || b.status === 'CANCELLED'">
-              <app-icon name="radar" [size]="14" />
-              {{ b.status }}
-            </span>
-          </div>
-          <div class="map-wrap">
-            <app-factory-map
-              [centerLat]="b.pickup.latitude"
-              [centerLon]="b.pickup.longitude"
-              [geofenceRadiusMeters]="store.factory()?.geofenceRadiusMeters ?? 1500"
-              [pickup]="b.pickup"
-              [drop]="b.drop"
-              [searchRadiusMeters]="b.status === 'SEARCHING_FOR_DRIVER' ? currentRadius() : null" />
-          </div>
-        </section>
-
-        <aside class="cat-card side-card">
-          <h2>Dynamic Radius Dispatch</h2>
-          <p class="sub-note">
-            Backend worker evaluates eligible factory drivers every {{ b.expansionIntervalSeconds }} seconds.
-          </p>
-
-          @if (b.status === 'SEARCHING_FOR_DRIVER') {
-            <div class="radar-banner">
-              <div class="pulse-ring" aria-hidden="true"></div>
-              <div>
-                <div class="radar-title">Searching within {{ currentRadius() }} m</div>
-                <div class="radar-meta">
-                  Next radius expansion in {{ secondsToNextExpansion() }}s (Max {{ b.maxSearchRadiusMeters }} m)
+      <div class="dispatch-stage">
+        <section class="cat-card stage-card">
+          <!-- Clean Pickup / Drop / Category Header -->
+          <div class="route-strip">
+            <div class="endpoints">
+              <div class="endpoint-item">
+                <span class="dot pickup"></span>
+                <div>
+                  <span class="endpoint-lbl">Pickup</span>
+                  <strong class="endpoint-name">{{ b.pickup.label }}</strong>
+                </div>
+              </div>
+              <span class="endpoint-arrow" aria-hidden="true">-&gt;</span>
+              <div class="endpoint-item">
+                <span class="dot drop"></span>
+                <div>
+                  <span class="endpoint-lbl">Drop</span>
+                  <strong class="endpoint-name">{{ b.drop.label }}</strong>
                 </div>
               </div>
             </div>
-          }
 
-          @if (b.status === 'CREATED' && b.isScheduled) {
-            <div class="info-box">
-              <strong>Scheduled Booking Confirmed</strong>
-              <span>Dispatch will begin automatically at {{ formatTime(b.scheduledReleaseAt) }}.</span>
-            </div>
-          }
-
-          <div class="progress-block">
-            <div class="progress-labels">
-              <span>Coverage Radius</span>
-              <span>{{ currentRadius() }} m / {{ b.maxSearchRadiusMeters }} m</span>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill" [style.width.%]="radiusPercent()"></div>
+            <div class="strip-badges">
+              <span class="cat-pill">{{ b.mheTypeName }}</span>
+              @if (b.status === 'SEARCHING_FOR_DRIVER') {
+                <span class="live-search-pill">
+                  <span class="live-dot"></span>
+                  Searching Drivers
+                </span>
+              } @else if (b.status === 'CREATED' && b.isScheduled) {
+                <span class="live-search-pill scheduled">Scheduled</span>
+              } @else if (b.status === 'CANCELLED') {
+                <span class="live-search-pill danger">Cancelled</span>
+              }
             </div>
           </div>
 
-          <dl class="facts">
-            <div>
-              <dt>Equipment Category</dt>
-              <dd>{{ b.mheTypeName }}</dd>
+          @if (b.status === 'SEARCHING_FOR_DRIVER') {
+            <div class="shimmer-track" aria-hidden="true">
+              <div class="shimmer-bar"></div>
             </div>
-            <div>
-              <dt>Pickup</dt>
-              <dd>{{ b.pickup.label }}</dd>
+          }
+
+          <!-- Hero Interactive Map with Radar Animation & Live Available Vehicles -->
+          <div class="hero-map-wrap">
+            <app-factory-map
+              [centerLat]="b.pickup.latitude"
+              [centerLon]="b.pickup.longitude"
+              [geofenceRadiusMeters]="store.factory()?.geofenceRadiusMeters ?? 5000"
+              [pickup]="b.pickup"
+              [drop]="b.drop"
+              [availableVehicles]="availableVehicles()"
+              [searchRadiusMeters]="b.status === 'SEARCHING_FOR_DRIVER' ? currentRadius() : null" />
+          </div>
+
+          <!-- Rapido / Uber Style Searching Status Footer -->
+          <div class="bottom-sheet">
+            <div class="sheet-status">
+              @if (b.status === 'SEARCHING_FOR_DRIVER') {
+                <div class="radar-mini" aria-hidden="true"></div>
+                <div>
+                  <h1>Looking for nearby {{ b.mheTypeName }}...</h1>
+                  <p>
+                    @if (availableVehicles().length > 0) {
+                      {{ availableVehicles().length }} available vehicle(s) shown on map — waiting for operator acceptance.
+                    } @else {
+                      Live radar active — request will keep searching until an operator accepts.
+                    }
+                  </p>
+                </div>
+              } @else if (b.status === 'CREATED' && b.isScheduled) {
+                <app-icon name="clock" [size]="20" />
+                <div>
+                  <h1>Scheduled Pickup Queued</h1>
+                  <p>
+                    Live search for available vehicles starts automatically before {{ formatTime(b.scheduledStartAt || b.scheduledReleaseAt) }}.
+                  </p>
+                </div>
+              } @else if (b.status === 'CANCELLED') {
+                <app-icon name="alert" [size]="20" />
+                <div>
+                  <h1>Booking Cancelled</h1>
+                  <p>This request has been cancelled.</p>
+                </div>
+              } @else {
+                <app-icon name="radar" [size]="20" />
+                <div>
+                  <h1>{{ statusHeadline(b.status) }}</h1>
+                  <p>{{ b.pickup.label }} -&gt; {{ b.drop.label }}</p>
+                </div>
+              }
             </div>
-            <div>
-              <dt>Destination</dt>
-              <dd>{{ b.drop.label }}</dd>
+
+            <div class="sheet-actions">
+              @if (b.status === 'DRIVER_NOT_FOUND' || b.status === 'EXPIRED') {
+                <button type="button" class="btn btn-primary" (click)="retryDispatch()" [disabled]="busy()">
+                  Resume Driver Search
+                </button>
+              }
+              @if (b.status === 'CREATED' || b.status === 'SEARCHING_FOR_DRIVER' || b.status === 'DRIVER_NOT_FOUND') {
+                <button type="button" class="btn btn-danger" (click)="cancelBooking()" [disabled]="busy()">
+                  Cancel Request
+                </button>
+              }
+              <a routerLink="/" class="btn btn-secondary">Back to Booking</a>
             </div>
-            <div>
-              <dt>Eligible Drivers Notified</dt>
-              <dd class="mono">{{ notifiedCount() }}</dd>
-            </div>
-            <div>
-              <dt>Dispatch Attempt</dt>
-              <dd class="mono">#{{ b.dispatchAttemptNumber }}</dd>
-            </div>
-          </dl>
+          </div>
 
           @if (errorMsg()) {
             <div class="error-banner" role="alert">{{ errorMsg() }}</div>
           }
-
-          <div class="actions">
-            @if (b.status === 'DRIVER_NOT_FOUND' || b.status === 'EXPIRED') {
-              <button type="button" class="btn btn-primary" (click)="retryDispatch()" [disabled]="busy()">
-                Retry Driver Search
-              </button>
-            }
-            @if (b.status === 'CREATED' || b.status === 'SEARCHING_FOR_DRIVER' || b.status === 'DRIVER_NOT_FOUND') {
-              <button type="button" class="btn btn-danger" (click)="cancelBooking()" [disabled]="busy()">
-                Cancel Request
-              </button>
-            }
-            <a routerLink="/" class="btn btn-secondary">Back to Booking Home</a>
-          </div>
-        </aside>
+        </section>
       </div>
       } @else {
       <div class="cat-card state-panel">{{ errorMsg() || 'Booking not found.' }}</div>
@@ -123,176 +136,216 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
     }
   `,
   styles: [`
-    .dispatch-layout {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 18px;
+    .dispatch-stage {
+      max-width: 1080px;
+      margin: 0 auto;
     }
 
-    @media (min-width: 1024px) {
-      .dispatch-layout {
-        grid-template-columns: 7fr 5fr;
-        align-items: start;
-      }
-    }
-
-    .map-card, .side-card {
-      padding: 18px;
-    }
-
-    .map-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-      margin-bottom: 14px;
-      flex-wrap: wrap;
-
-      h1 {
-        margin: 4px 0 0;
-        font-size: 20px;
-      }
-    }
-
-    .ref-code {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ink-muted);
-    }
-
-    .map-wrap {
-      height: 380px;
-    }
-
-    .side-card {
+    .stage-card {
+      padding: 0;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
+    }
+
+    .route-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       gap: 14px;
-
-      h2 {
-        margin: 0;
-        font-size: 18px;
-      }
+      padding: 14px 18px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      flex-wrap: wrap;
     }
 
-    .sub-note {
-      margin: 0;
-      font-size: 13px;
-      color: var(--ink-secondary);
-    }
-
-    .radar-banner {
+    .endpoints {
       display: flex;
       align-items: center;
       gap: 14px;
-      padding: 14px;
-      border-radius: var(--radius-sm);
-      background: var(--accent-primary-soft);
-      border: 1px solid #e2bc54;
+      flex-wrap: wrap;
     }
 
-    .pulse-ring {
+    .endpoint-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      flex-shrink: 0;
+
+      &.pickup {
+        background: #16a34a;
+        box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.16);
+      }
+
+      &.drop {
+        border-radius: 2px;
+        background: #dc2626;
+        box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.16);
+      }
+    }
+
+    .endpoint-lbl {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      font-weight: 700;
+    }
+
+    .endpoint-name {
+      font-size: 15px;
+      color: var(--ink-primary);
+    }
+
+    .endpoint-arrow {
+      font-family: var(--font-mono);
+      color: var(--ink-muted);
+      font-weight: 700;
+    }
+
+    .strip-badges {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .cat-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--bg-muted);
+      border: 1px solid var(--border-strong);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .live-search-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--status-warn-bg);
+      color: #92400e;
+      border: 1px solid #f4d39d;
+
+      &.scheduled {
+        background: var(--bg-muted);
+        color: var(--ink-primary);
+        border-color: var(--border-strong);
+      }
+
+      &.danger {
+        background: var(--status-danger-bg);
+        color: var(--status-danger);
+        border-color: #f3c1bd;
+      }
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #eab308;
+      animation: liveBlink 1.3s ease-in-out infinite;
+    }
+
+    @keyframes liveBlink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.75); }
+    }
+
+    .shimmer-track {
+      height: 3px;
+      width: 100%;
+      background: #f1f5f9;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .shimmer-bar {
+      position: absolute;
+      inset: 0;
+      width: 38%;
+      background: linear-gradient(90deg, transparent, #f2b705, transparent);
+      animation: shimmerSlide 1.6s ease-in-out infinite;
+    }
+
+    @keyframes shimmerSlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(360%); }
+    }
+
+    .hero-map-wrap {
+      height: clamp(380px, 56vh, 540px);
+      width: 100%;
+      padding: 12px;
+      background: #f8fafc;
+    }
+
+    .bottom-sheet {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 16px 18px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-hairline);
+      flex-wrap: wrap;
+    }
+
+    .sheet-status {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+
+      h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      p {
+        margin: 3px 0 0;
+        font-size: 13px;
+        color: var(--ink-secondary);
+      }
+    }
+
+    .radar-mini {
       width: 24px;
       height: 24px;
       border-radius: 999px;
-      border: 3px solid var(--accent-primary);
-      animation: cat-pulse 1.5s infinite ease-out;
+      background: var(--accent-primary);
+      box-shadow: 0 0 0 0 rgba(242, 183, 5, 0.55);
+      animation: pulseDot 1.8s infinite;
       flex-shrink: 0;
     }
 
-    @keyframes cat-pulse {
-      0% { transform: scale(0.8); opacity: 1; }
-      100% { transform: scale(1.35); opacity: 0.25; }
+    @keyframes pulseDot {
+      0% { box-shadow: 0 0 0 0 rgba(242, 183, 5, 0.6); }
+      70% { box-shadow: 0 0 0 12px rgba(242, 183, 5, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(242, 183, 5, 0); }
     }
 
-    .radar-title {
-      font-weight: 700;
-      font-size: 15px;
-    }
-
-    .radar-meta {
-      font-size: 13px;
-      color: var(--ink-secondary);
-    }
-
-    .info-box {
+    .sheet-actions {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 12px;
-      background: var(--status-info-bg);
-      color: var(--status-info);
-      border: 1px solid #bfd3f8;
-      border-radius: var(--radius-sm);
-      font-size: 13px;
-    }
-
-    .progress-block {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .progress-labels {
-      display: flex;
-      justify-content: space-between;
-      font-size: 13px;
-      font-weight: 600;
-    }
-
-    .progress-track {
-      height: 10px;
-      border-radius: 999px;
-      background: var(--bg-muted);
-      border: 1px solid var(--border-hairline);
-      overflow: hidden;
-    }
-
-    .progress-fill {
-      height: 100%;
-      background: var(--accent-primary);
-      transition: width 300ms ease;
-    }
-
-    .facts {
-      margin: 0;
-      display: grid;
-      grid-template-columns: 1fr;
       gap: 10px;
-
-      > div {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--border-hairline);
-      }
-
-      dt {
-        font-size: 13px;
-        color: var(--ink-muted);
-      }
-
-      dd {
-        margin: 0;
-        font-weight: 600;
-        font-size: 14px;
-        text-align: right;
-      }
-
-      .mono {
-        font-family: var(--font-mono);
-      }
-    }
-
-    .actions {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .error-banner {
+      margin: 0 18px 16px;
       padding: 10px 12px;
       border-radius: var(--radius-sm);
       background: var(--status-danger-bg);
@@ -317,22 +370,14 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
   readonly store = inject(FactoryContextStore);
 
   private subs = new Subscription();
-  private countdownTimer: ReturnType<typeof setInterval> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly errorMsg = signal<string | null>(null);
   readonly booking = signal<BookingResponse | null>(null);
+  readonly availableVehicles = signal<SearchingAvailableVehicle[]>([]);
   readonly currentRadius = signal(100);
-  readonly notifiedCount = signal(0);
-  readonly nextExpansionUtc = signal<string | null>(null);
-  readonly secondsToNextExpansion = signal(13);
-
-  readonly radiusPercent = computed(() => {
-    const b = this.booking();
-    if (!b || b.maxSearchRadiusMeters <= 0) return 0;
-    return Math.min(100, Math.round((this.currentRadius() / b.maxSearchRadiusMeters) * 100));
-  });
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id');
@@ -343,15 +388,14 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
     }
 
     this.loadBooking(id);
+    this.loadAvailableVehicles(id);
     void this.signalr.subscribeBooking(id);
 
     this.subs.add(
       this.signalr.searchProgress$.subscribe((p) => {
         if (p.bookingId !== id) return;
         this.currentRadius.set(p.currentSearchRadiusMeters);
-        this.notifiedCount.set(p.eligibleDriversNotifiedCount);
-        this.nextExpansionUtc.set(p.nextExpansionAtUtc ?? null);
-        this.updateCountdownDisplay();
+        this.loadAvailableVehicles(id);
       })
     );
 
@@ -359,13 +403,6 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
       this.signalr.bookingAccepted$.subscribe((accepted) => {
         if (accepted.bookingId !== id) return;
         void this.router.navigate(['/bookings', id, 'track']);
-      })
-    );
-
-    this.subs.add(
-      this.signalr.noDriverFound$.subscribe((ev) => {
-        if (ev.bookingId !== id) return;
-        this.loadBooking(id);
       })
     );
 
@@ -380,20 +417,23 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
       })
     );
 
-    let pollTick = 0;
-    this.countdownTimer = setInterval(() => {
-      this.updateCountdownDisplay();
-      pollTick++;
+    let tick = 0;
+    this.pollTimer = setInterval(() => {
+      tick++;
       const b = this.booking();
-      if (pollTick % 5 === 0 && b && (b.status === 'SEARCHING_FOR_DRIVER' || b.status === 'CREATED') && this.signalr.connectionState() !== 'connected') {
+      if (!b) return;
+      if (b.status === 'SEARCHING_FOR_DRIVER') {
+        this.loadAvailableVehicles(id);
+      }
+      if ((b.status === 'SEARCHING_FOR_DRIVER' || b.status === 'CREATED') && (tick % 2 === 0 || this.signalr.connectionState() !== 'connected')) {
         this.loadBooking(id);
       }
-    }, 1000);
+    }, 4000);
   }
 
   ngOnDestroy(): void {
     this.subs.unsubscribe();
-    if (this.countdownTimer) clearInterval(this.countdownTimer);
+    if (this.pollTimer) clearInterval(this.pollTimer);
     const id = this.booking()?.bookingId;
     if (id) void this.signalr.unsubscribeBooking(id);
   }
@@ -404,9 +444,6 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
         this.loading.set(false);
         this.booking.set(b);
         this.currentRadius.set(b.currentSearchRadiusMeters || 100);
-        this.notifiedCount.set(b.eligibleDriversNotifiedCount);
-        this.nextExpansionUtc.set(b.nextRadiusExpansionAt ?? null);
-        this.updateCountdownDisplay();
 
         if (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP' || b.status === 'COMPLETED') {
           void this.router.navigate(['/bookings', b.bookingId, 'track']);
@@ -415,6 +452,15 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
       error: (err) => {
         this.loading.set(false);
         this.errorMsg.set(err?.error?.detail || 'Failed to load booking status.');
+      }
+    });
+  }
+
+  loadAvailableVehicles(id: string): void {
+    this.api.getAvailableVehicles(id).subscribe({
+      next: (vehicles) => this.availableVehicles.set(vehicles),
+      error: () => {
+        // Non-blocking overlay refresh
       }
     });
   }
@@ -429,11 +475,11 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
         this.busy.set(false);
         this.booking.set(updated);
         this.currentRadius.set(updated.currentSearchRadiusMeters);
-        this.nextExpansionUtc.set(updated.nextRadiusExpansionAt ?? null);
+        this.loadAvailableVehicles(id);
       },
       error: (err) => {
         this.busy.set(false);
-        this.errorMsg.set(err?.error?.detail || 'Unable to retry dispatch.');
+        this.errorMsg.set(err?.error?.detail || 'Unable to resume dispatch.');
       }
     });
   }
@@ -457,25 +503,14 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
 
   statusHeadline(status: string): string {
     switch (status) {
-      case 'SEARCHING_FOR_DRIVER': return 'Broadcasting to Eligible Operators';
-      case 'DRIVER_NOT_FOUND': return 'No Operator Accepted Within Radius';
-      case 'CREATED': return 'Scheduled Request Queued';
+      case 'SEARCHING_FOR_DRIVER': return 'Looking for nearby operator';
+      case 'CREATED': return 'Scheduled Pickup Queued';
       case 'CANCELLED': return 'Booking Cancelled';
-      default: return 'Dispatch Update';
+      default: return 'Dispatch Status';
     }
   }
 
   formatTime(iso?: string | null): string {
     return iso ? new Date(iso).toLocaleString() : '-';
-  }
-
-  private updateCountdownDisplay(): void {
-    const targetIso = this.nextExpansionUtc();
-    if (!targetIso) {
-      this.secondsToNextExpansion.set(0);
-      return;
-    }
-    const diff = Math.max(0, Math.ceil((new Date(targetIso).getTime() - Date.now()) / 1000));
-    this.secondsToNextExpansion.set(diff);
   }
 }

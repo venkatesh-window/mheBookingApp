@@ -200,13 +200,19 @@ public static class MheCatalogSeeder
                     RadiusIncrementMeters = 100,
                     ExpansionIntervalSeconds = 13,
                     MaxRadiusMeters = 2000,
-                    DriverHeartbeatTtlSeconds = 600,
+                    DriverHeartbeatTtlSeconds = 86400,
                     PickupGeofenceRadiusMeters = 50.0,
                     DeliveryGeofenceRadiusMeters = 50.0,
                     ArrivalMaxGpsAccuracyMeters = 100.0,
                     ArrivalMaxGpsAgeSeconds = 120.0,
                     UpdatedAt = utcNow
                 });
+                await db.SaveChangesAsync(ct);
+            }
+            else if (factory.DispatchConfig.DriverHeartbeatTtlSeconds < 86400)
+            {
+                factory.DispatchConfig.DriverHeartbeatTtlSeconds = 86400;
+                factory.DispatchConfig.UpdatedAt = utcNow;
                 await db.SaveChangesAsync(ct);
             }
 

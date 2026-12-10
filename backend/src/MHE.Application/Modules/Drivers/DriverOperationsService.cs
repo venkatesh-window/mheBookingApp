@@ -1,5 +1,6 @@
 using MHE.Application.Common;
 using MHE.Application.DTOs;
+using MHE.Application.Modules.Bookings;
 using MHE.Domain.Common;
 using MHE.Domain.Entities;
 using MHE.Domain.Enums;
@@ -23,17 +24,23 @@ public sealed class DriverOperationsService
     private readonly ICurrentFactoryContext _context;
     private readonly IClock _clock;
     private readonly IAuditLogger _audit;
+    private readonly IBookingRepository? _bookings;
+    private readonly IDispatchWakeupSignal? _wakeup;
 
     public DriverOperationsService(
         IDriverRepository drivers,
         ICurrentFactoryContext context,
         IClock clock,
-        IAuditLogger audit)
+        IAuditLogger audit,
+        IBookingRepository? bookings = null,
+        IDispatchWakeupSignal? wakeup = null)
     {
         _drivers = drivers;
         _context = context;
         _clock = clock;
         _audit = audit;
+        _bookings = bookings;
+        _wakeup = wakeup;
     }
 
     public async Task<DriverProfileDto> GetProfileAsync(CancellationToken ct = default)
@@ -129,6 +136,15 @@ public sealed class DriverOperationsService
             availability.Id.ToString(),
             metadata: new { targetStatus = targetStatus.ToString(), availability.IsOnline },
             ct: ct);
+
+        if (targetStatus == DriverAvailabilityStatus.Available && _bookings is not null && _wakeup is not null)
+        {
+            var searchingIds = await _bookings.GetSearchingBookingIdsAsync(factoryId, ct);
+            foreach (var bId in searchingIds)
+            {
+                await _wakeup.NotifyBookingQueuedAsync(bId, ct);
+            }
+        }
 
         return await GetProfileAsync(ct);
     }

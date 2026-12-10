@@ -407,6 +407,84 @@ public sealed class BookingRepository : IBookingRepository
         _db.DelayReports.Add(report);
         return Task.CompletedTask;
     }
+
+    public async Task<IReadOnlyList<SearchingAvailableVehicleDto>> GetAvailableVehiclesNearBookingAsync(
+        Guid factoryId,
+        Guid bookingId,
+        CancellationToken ct = default)
+    {
+        var booking = await _db.Bookings
+            .AsNoTracking()
+            .Include(b => b.MheType)
+            .Include(b => b.Locations)
+            .FirstOrDefaultAsync(b => b.FactoryId == factoryId && b.Id == bookingId, ct);
+
+        if (booking is null) return [];
+
+        var pickup = booking.Locations.FirstOrDefault(l => l.Role == BookingLocationRole.Pickup);
+        if (pickup is null) return [];
+
+        var now = DateTimeOffset.UtcNow;
+        var reqCap = booking.RequiredCapacityKg;
+
+        var qualifiedDriverIds = (await _db.DriverQualifications
+            .AsNoTracking()
+            .Where(q => q.FactoryId == factoryId
+                && q.MheTypeId == booking.MheTypeId
+                && q.IsActive
+                && q.ValidFrom <= now
+                && (q.ValidUntil == null || q.ValidUntil >= now))
+            .Select(q => q.DriverId)
+            .Distinct()
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        if (qualifiedDriverIds.Count == 0) return [];
+
+        var availabilities = await _db.DriverAvailabilities
+            .AsNoTracking()
+            .Include(a => a.Driver)
+            .Include(a => a.CurrentMheAsset)
+                .ThenInclude(m => m!.MheType)
+            .Where(a => a.FactoryId == factoryId
+                && a.IsOnline
+                && a.Status == DriverAvailabilityStatus.Available
+                && a.CurrentBookingId == null
+                && a.CurrentLatitude != null
+                && a.CurrentLongitude != null
+                && a.Driver.IsActive
+                && a.CurrentMheAsset != null
+                && a.CurrentMheAsset.MheTypeId == booking.MheTypeId
+                && a.CurrentMheAsset.OperationalStatus == MheOperationalStatus.Operational
+                && a.CurrentMheAsset.CurrentBookingId == null)
+            .ToListAsync(ct);
+
+        return availabilities
+            .Where(a => qualifiedDriverIds.Contains(a.DriverId)
+                && a.CurrentMheAsset is not null
+                && (!reqCap.HasValue || a.CurrentMheAsset.CapacityKg >= reqCap.Value))
+            .Select(a =>
+            {
+                var lat = a.CurrentLatitude!.Value;
+                var lon = a.CurrentLongitude!.Value;
+                var dist = GeoMath.HaversineMeters(pickup.Latitude, pickup.Longitude, lat, lon);
+                return new SearchingAvailableVehicleDto(
+                    a.CurrentMheAsset!.AssetNumber,
+                    a.CurrentMheAsset.MheType.Name,
+                    lat,
+                    lon,
+                    Math.Round(dist, 1));
+            })
+            .OrderBy(v => v.DistanceFromPickupMeters)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetSearchingBookingIdsAsync(Guid factoryId, CancellationToken ct = default) =>
+        await _db.Bookings
+            .AsNoTracking()
+            .Where(b => b.FactoryId == factoryId && b.Status == BookingStatus.SearchingForDriver)
+            .Select(b => b.Id)
+            .ToListAsync(ct);
 }
 
 public sealed class TrackingRepository : ITrackingRepository

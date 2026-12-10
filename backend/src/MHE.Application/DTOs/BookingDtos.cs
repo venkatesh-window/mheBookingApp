@@ -114,3 +114,10 @@ public sealed record BookingSearchProgressDto(
     int ExpansionIntervalSeconds,
     DateTimeOffset? NextExpansionAtUtc,
     int EligibleDriversNotifiedCount);
+
+public sealed record SearchingAvailableVehicleDto(
+    string AssetNumber,
+    string MheTypeName,
+    double Latitude,
+    double Longitude,
+    double DistanceFromPickupMeters);

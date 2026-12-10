@@ -68,6 +68,12 @@ public interface IDispatchRepository
         CancellationToken ct = default);
 }
 
+public sealed class DispatchOptions
+{
+    public const string SectionName = "Dispatch";
+    public bool UnlimitedSearchUntilAccepted { get; set; } = false;
+}
+
 public sealed class DynamicDispatchEngine
 {
     private readonly IDispatchRepository _dispatchRepo;
@@ -76,6 +82,7 @@ public sealed class DynamicDispatchEngine
     private readonly IAuditLogger _audit;
     private readonly ILogger<DynamicDispatchEngine> _logger;
     private readonly IOperationalAlertService? _alertService;
+    private readonly DispatchOptions _dispatchOptions;
 
     public DynamicDispatchEngine(
         IDispatchRepository dispatchRepo,
@@ -83,7 +90,8 @@ public sealed class DynamicDispatchEngine
         IClock clock,
         IAuditLogger audit,
         ILogger<DynamicDispatchEngine> logger,
-        IOperationalAlertService? alertService = null)
+        IOperationalAlertService? alertService = null,
+        DispatchOptions? dispatchOptions = null)
     {
         _dispatchRepo = dispatchRepo;
         _notifier = notifier;
@@ -91,6 +99,7 @@ public sealed class DynamicDispatchEngine
         _audit = audit;
         _logger = logger;
         _alertService = alertService;
+        _dispatchOptions = dispatchOptions ?? new DispatchOptions();
     }
 
     public async Task<int> ProcessScheduledReleasesAsync(CancellationToken ct = default)
@@ -136,53 +145,61 @@ public sealed class DynamicDispatchEngine
 
         if (targetRadius > booking.MaxRadiusMeters)
         {
-            var expired = await _dispatchRepo.MarkDriverNotFoundAsync(
-                booking.FactoryId,
-                booking.BookingId,
-                booking.CurrentSearchRadiusMeters,
-                now,
-                ct);
-
-            if (expired)
+            if (_dispatchOptions.UnlimitedSearchUntilAccepted)
             {
-                await _notifier.NotifyNoDriverFoundAsync(booking.FactoryId, booking.BookingId, booking.CurrentSearchRadiusMeters, ct);
-                await _notifier.NotifyBookingStatusChangedAsync(
+                // Keep searching continuously at full campus radius until an operator accepts or user cancels.
+                targetRadius = booking.MaxRadiusMeters;
+            }
+            else
+            {
+                var expired = await _dispatchRepo.MarkDriverNotFoundAsync(
                     booking.FactoryId,
                     booking.BookingId,
-                    null,
-                    BookingStatus.SearchingForDriver,
-                    BookingStatus.DriverNotFound,
+                    booking.CurrentSearchRadiusMeters,
                     now,
-                    $"No driver accepted within maximum radius {booking.MaxRadiusMeters}m",
                     ct);
-                await _audit.LogAsync(
-                    booking.FactoryId,
-                    ActorType.SystemWorker,
-                    "DYNAMIC_DISPATCH",
-                    "BOOKING_DRIVER_NOT_FOUND",
-                    "Booking",
-                    booking.BookingId.ToString(),
-                    metadata: new { finalRadius = booking.CurrentSearchRadiusMeters },
-                    ct: ct);
 
-                if (_alertService is not null)
+                if (expired)
                 {
-                    await _alertService.RaiseOrIncrementAsync(
+                    await _notifier.NotifyNoDriverFoundAsync(booking.FactoryId, booking.BookingId, booking.CurrentSearchRadiusMeters, ct);
+                    await _notifier.NotifyBookingStatusChangedAsync(
                         booking.FactoryId,
-                        OperationalAlertType.NoDriverFound,
-                        AlertSeverity.Warning,
-                        $"NODRV:{booking.BookingId}",
-                        $"No driver found for {booking.BookingReference}",
-                        $"Dynamic dispatch reached max radius ({booking.MaxRadiusMeters}m) without acceptance.",
                         booking.BookingId,
                         null,
-                        null,
-                        null,
-                        new { booking.MaxRadiusMeters },
+                        BookingStatus.SearchingForDriver,
+                        BookingStatus.DriverNotFound,
+                        now,
+                        $"No driver accepted within maximum radius {booking.MaxRadiusMeters}m",
                         ct);
+                    await _audit.LogAsync(
+                        booking.FactoryId,
+                        ActorType.SystemWorker,
+                        "DYNAMIC_DISPATCH",
+                        "BOOKING_DRIVER_NOT_FOUND",
+                        "Booking",
+                        booking.BookingId.ToString(),
+                        metadata: new { finalRadius = booking.CurrentSearchRadiusMeters },
+                        ct: ct);
+
+                    if (_alertService is not null)
+                    {
+                        await _alertService.RaiseOrIncrementAsync(
+                            booking.FactoryId,
+                            OperationalAlertType.NoDriverFound,
+                            AlertSeverity.Warning,
+                            $"NODRV:{booking.BookingId}",
+                            $"No driver found for {booking.BookingReference}",
+                            $"Dynamic dispatch reached max radius ({booking.MaxRadiusMeters}m) without acceptance.",
+                            booking.BookingId,
+                            null,
+                            null,
+                            null,
+                            new { booking.MaxRadiusMeters },
+                            ct);
+                    }
                 }
+                return;
             }
-            return;
         }
 
         var nextExpansionAt = isInitialSweep

@@ -8,16 +8,18 @@ import {
   OnDestroy,
   Output,
   SimpleChanges,
-  ViewChild
+  ViewChild,
+  ViewEncapsulation
 } from '@angular/core';
 import * as L from 'leaflet';
-import { FactoryLocation, RouteSummary } from '../../core/models/user-portal.models';
+import { FactoryLocation, RouteSummary, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
 
 @Component({
   selector: 'app-factory-map',
   standalone: true,
+  encapsulation: ViewEncapsulation.None,
   template: `
-    <div class="map-shell">
+    <div class="map-shell cat-mhe-map">
       <div #mapContainer class="leaflet-canvas" aria-label="Interactive factory floor map"></div>
       @if (route && !route.isAvailable) {
         <div class="route-warning-chip" role="status">
@@ -27,24 +29,24 @@ import { FactoryLocation, RouteSummary } from '../../core/models/user-portal.mod
     </div>
   `,
   styles: [`
-    .map-shell {
+    .cat-mhe-map.map-shell {
       position: relative;
       width: 100%;
       height: 100%;
-      min-height: 300px;
+      min-height: 320px;
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-md);
       overflow: hidden;
-      background: #e5e9ef;
+      background: #e9eef5;
     }
 
-    .leaflet-canvas {
+    .cat-mhe-map .leaflet-canvas {
       width: 100%;
       height: 100%;
-      min-height: 300px;
+      min-height: 320px;
     }
 
-    .route-warning-chip {
+    .cat-mhe-map .route-warning-chip {
       position: absolute;
       z-index: 500;
       left: 12px;
@@ -56,6 +58,123 @@ import { FactoryLocation, RouteSummary } from '../../core/models/user-portal.mod
       border: 1px solid #f4d39d;
       font-size: 12px;
       font-weight: 600;
+    }
+
+    .mhe-radar-wrap {
+      position: relative;
+      width: 200px;
+      height: 200px;
+      pointer-events: none;
+    }
+
+    .mhe-radar-wave {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      border: 2.5px solid rgba(242, 183, 5, 0.85);
+      background: radial-gradient(circle, rgba(242, 183, 5, 0.20) 0%, rgba(242, 183, 5, 0.03) 70%, transparent 100%);
+      animation: mheRadarWave 2.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      will-change: transform, opacity;
+    }
+
+    .mhe-radar-wave.wave-2 {
+      animation-delay: 0.9s;
+    }
+
+    .mhe-radar-wave.wave-3 {
+      animation-delay: 1.8s;
+    }
+
+    @keyframes mheRadarWave {
+      0% {
+        transform: scale(0.14);
+        opacity: 0.9;
+      }
+      75% {
+        opacity: 0.25;
+      }
+      100% {
+        transform: scale(1);
+        opacity: 0;
+      }
+    }
+
+    .mhe-endpoint-pin {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px 4px 5px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 2px solid #12161c;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+      white-space: nowrap;
+      font-family: inherit;
+    }
+
+    .mhe-endpoint-pin .pin-badge {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .mhe-endpoint-pin.pickup {
+      border-color: #15803d;
+    }
+
+    .mhe-endpoint-pin.pickup .pin-badge {
+      background: #16a34a;
+    }
+
+    .mhe-endpoint-pin.drop {
+      border-color: #b91c1c;
+    }
+
+    .mhe-endpoint-pin.drop .pin-badge {
+      background: #dc2626;
+    }
+
+    .mhe-endpoint-pin .pin-text {
+      font-size: 12px;
+      font-weight: 700;
+      color: #11161c;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mhe-veh-pin {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #12161c;
+      color: #f8fafc;
+      border: 2px solid #f2b705;
+      box-shadow: 0 5px 14px rgba(15, 23, 42, 0.34);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: transform 200ms ease;
+    }
+
+    .mhe-veh-pin:hover {
+      transform: scale(1.06);
+    }
+
+    .mhe-veh-pin svg {
+      width: 14px;
+      height: 14px;
+      color: #f2b705;
+      flex-shrink: 0;
     }
   `]
 })
@@ -71,6 +190,7 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input() driverPosition: { latitude: number; longitude: number } | null = null;
   @Input() driverHeadingDeg: number | null = null;
   @Input() searchRadiusMeters: number | null = null;
+  @Input() availableVehicles: SearchingAvailableVehicle[] = [];
   @Input() route: RouteSummary | null = null;
   @Input() interactiveMode: 'view' | 'pick-pickup' | 'pick-drop' = 'view';
 
@@ -80,9 +200,11 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
   private map: L.Map | null = null;
   private readonly staticLayer = L.layerGroup();
   private readonly endpointsLayer = L.layerGroup();
+  private readonly availableVehiclesLayer = L.layerGroup();
   private readonly routeLayer = L.layerGroup();
   private driverMarker: L.CircleMarker | null = null;
   private driverHeadingLine: L.Polyline | null = null;
+  private hasFittedEndpoints = false;
 
   get hasDriverMarkerInstance(): boolean {
     return this.driverMarker !== null;
@@ -105,8 +227,9 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     }).addTo(this.map);
 
     this.staticLayer.addTo(this.map);
-    this.endpointsLayer.addTo(this.map);
     this.routeLayer.addTo(this.map);
+    this.endpointsLayer.addTo(this.map);
+    this.availableVehiclesLayer.addTo(this.map);
 
     this.map.on('click', (ev: L.LeafletMouseEvent) => {
       if (this.interactiveMode !== 'view') {
@@ -118,7 +241,8 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     });
 
     this.renderStaticLayers(true);
-    this.renderEndpointLayers();
+    this.renderEndpointLayers(true);
+    this.renderAvailableVehicles();
     this.renderRouteLayer(true);
     this.updateDriverMarker();
     setTimeout(() => this.map?.invalidateSize(), 60);
@@ -139,7 +263,13 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     }
 
     if (changes['pickup'] || changes['drop'] || changes['searchRadiusMeters']) {
-      this.renderEndpointLayers();
+      const refit = Boolean(changes['pickup'] || changes['drop']) && !this.hasFittedEndpoints;
+      this.renderEndpointLayers(refit || Boolean(changes['pickup'] || changes['drop']));
+      this.renderRouteLayer(false);
+    }
+
+    if (changes['availableVehicles']) {
+      this.renderAvailableVehicles();
     }
 
     if (changes['route']) {
@@ -164,18 +294,18 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!this.map) return;
     this.staticLayer.clearLayers();
 
-    if (recenter && (this.centerLat !== 0 || this.centerLon !== 0)) {
+    if (recenter && (this.centerLat !== 0 || this.centerLon !== 0) && !this.pickup) {
       this.map.setView([this.centerLat, this.centerLon], 16);
     }
 
     if (this.geofenceRadiusMeters > 0 && (this.centerLat !== 0 || this.centerLon !== 0)) {
       L.circle([this.centerLat, this.centerLon], {
         radius: this.geofenceRadiusMeters,
-        color: '#434d59',
-        weight: 1.5,
-        dashArray: '6 4',
-        fillColor: '#434d59',
-        fillOpacity: 0.04
+        color: '#64748b',
+        weight: 1,
+        dashArray: '6 6',
+        fillColor: '#64748b',
+        fillOpacity: 0.02
       }).addTo(this.staticLayer);
     }
 
@@ -194,53 +324,108 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       marker.addTo(this.staticLayer);
     }
 
-    if (recenter && locPoints.length > 1 && !this.route?.isAvailable) {
-      this.map.fitBounds(L.latLngBounds(locPoints).pad(0.25));
+    if (recenter && locPoints.length > 1 && !this.route?.isAvailable && !this.pickup) {
+      this.map.fitBounds(L.latLngBounds(locPoints).pad(0.25), { maxZoom: 18 });
     }
   }
 
-  private renderEndpointLayers(): void {
+  private renderEndpointLayers(fitEndpoints: boolean): void {
     this.endpointsLayer.clearLayers();
     const fitPts: L.LatLngTuple[] = [];
 
     if (this.pickup) {
       fitPts.push([this.pickup.latitude, this.pickup.longitude]);
-      L.circleMarker([this.pickup.latitude, this.pickup.longitude], {
-        radius: 9,
-        color: '#137333',
-        weight: 2.5,
-        fillColor: '#22c55e',
-        fillOpacity: 0.9
-      })
-        .bindTooltip(`Pickup: ${this.pickup.label}`, { permanent: false })
-        .addTo(this.endpointsLayer);
 
       if (this.searchRadiusMeters && this.searchRadiusMeters > 0) {
         L.circle([this.pickup.latitude, this.pickup.longitude], {
           radius: this.searchRadiusMeters,
           color: '#d99b00',
-          weight: 2,
+          weight: 1.75,
+          opacity: 0.8,
           fillColor: '#f2b705',
-          fillOpacity: 0.14
+          fillOpacity: 0.09
+        }).addTo(this.endpointsLayer);
+
+        const radarIcon = L.divIcon({
+          className: '',
+          html: `<div class="mhe-radar-wrap" aria-hidden="true">
+                   <span class="mhe-radar-wave wave-1"></span>
+                   <span class="mhe-radar-wave wave-2"></span>
+                   <span class="mhe-radar-wave wave-3"></span>
+                 </div>`,
+          iconSize: [200, 200],
+          iconAnchor: [100, 100]
+        });
+        L.marker([this.pickup.latitude, this.pickup.longitude], {
+          icon: radarIcon,
+          interactive: false
         }).addTo(this.endpointsLayer);
       }
+
+      const pickupIcon = L.divIcon({
+        className: '',
+        html: `<div class="mhe-endpoint-pin pickup">
+                 <span class="pin-badge">P</span>
+                 <span class="pin-text">${this.escapeHtml(this.pickup.label)}</span>
+               </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [14, 15]
+      });
+      L.marker([this.pickup.latitude, this.pickup.longitude], { icon: pickupIcon })
+        .bindTooltip(`Pickup: ${this.pickup.label}`, { direction: 'top' })
+        .addTo(this.endpointsLayer);
     }
 
     if (this.drop) {
       fitPts.push([this.drop.latitude, this.drop.longitude]);
-      L.circleMarker([this.drop.latitude, this.drop.longitude], {
-        radius: 9,
-        color: '#b3261e',
-        weight: 2.5,
-        fillColor: '#ef4444',
-        fillOpacity: 0.9
-      })
-        .bindTooltip(`Drop: ${this.drop.label}`, { permanent: false })
+      const dropIcon = L.divIcon({
+        className: '',
+        html: `<div class="mhe-endpoint-pin drop">
+                 <span class="pin-badge">D</span>
+                 <span class="pin-text">${this.escapeHtml(this.drop.label)}</span>
+               </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [14, 15]
+      });
+      L.marker([this.drop.latitude, this.drop.longitude], { icon: dropIcon })
+        .bindTooltip(`Drop: ${this.drop.label}`, { direction: 'top' })
         .addTo(this.endpointsLayer);
     }
 
-    if (this.map && fitPts.length >= 2 && !this.route?.isAvailable) {
-      this.map.fitBounds(L.latLngBounds(fitPts).pad(0.25));
+    if (this.map && fitEndpoints && fitPts.length >= 2 && !this.route?.isAvailable) {
+      this.hasFittedEndpoints = true;
+      this.map.fitBounds(L.latLngBounds(fitPts).pad(0.45), { maxZoom: 18 });
+    } else if (this.map && fitEndpoints && fitPts.length === 1 && !this.route?.isAvailable) {
+      this.hasFittedEndpoints = true;
+      this.map.setView(fitPts[0], 17);
+    }
+  }
+
+  private renderAvailableVehicles(): void {
+    this.availableVehiclesLayer.clearLayers();
+    for (const v of this.availableVehicles) {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="mhe-veh-pin">
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                   <path d="M5 17h10v-5H5z"></path>
+                   <path d="M15 12l2-4h3"></path>
+                   <path d="M18 5v12h3"></path>
+                   <circle cx="7" cy="18" r="2"></circle>
+                   <circle cx="14" cy="18" r="2"></circle>
+                 </svg>
+                 <span>#${this.escapeHtml(v.assetNumber)}</span>
+               </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [18, 14]
+      });
+
+      L.marker([v.latitude, v.longitude], { icon })
+        .bindTooltip(
+          `MHE #${v.assetNumber} · ${v.mheTypeName} (${Math.round(v.distanceFromPickupMeters)} m from pickup)`,
+          { direction: 'top' }
+        )
+        .addTo(this.availableVehiclesLayer);
     }
   }
 
@@ -259,6 +444,22 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       if (fitOnLoad) {
         this.map.fitBounds(poly.getBounds().pad(0.2));
       }
+      return;
+    }
+
+    if (this.pickup && this.drop) {
+      L.polyline(
+        [
+          [this.pickup.latitude, this.pickup.longitude],
+          [this.drop.latitude, this.drop.longitude]
+        ],
+        {
+          color: '#334155',
+          weight: 2.5,
+          dashArray: '6 8',
+          opacity: 0.7
+        }
+      ).addTo(this.routeLayer);
     }
   }
 
@@ -311,5 +512,13 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       this.driverHeadingLine.remove();
       this.driverHeadingLine = null;
     }
+  }
+
+  private escapeHtml(raw: string): string {
+    return raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 }

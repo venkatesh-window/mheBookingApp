@@ -102,6 +102,14 @@ export interface CreateBookingRequest {
   notes?: string | null;
 }
 
+export interface SearchingAvailableVehicle {
+  assetNumber: string;
+  mheTypeName: string;
+  latitude: number;
+  longitude: number;
+  distanceFromPickupMeters: number;
+}
+
 export interface ScheduledAvailableVehicle {
   assetId: string;
   assetNumber: string;
