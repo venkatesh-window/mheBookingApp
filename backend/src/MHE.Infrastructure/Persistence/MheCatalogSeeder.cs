@@ -71,13 +71,16 @@ public static class MheCatalogSeeder
         ("26", "ILC H2k - 2", LocationType.Warehouse, -0.0008, -0.0010)
     ];
 
+    private const double CampusCenterLat = 40.6936;
+    private const double CampusCenterLon = -89.5890;
+
     private static readonly SeedFactorySpec[] FactorySpecs =
     [
         new(
             "1",
             "Factory 1",
-            40.6936,
-            -89.5890,
+            CampusCenterLat,
+            CampusCenterLon,
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12345", "12346"],
@@ -90,8 +93,8 @@ public static class MheCatalogSeeder
         new(
             "2",
             "Factory 2",
-            40.7136,
-            -89.5890,
+            CampusCenterLat,
+            CampusCenterLon,
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12355", "12356"],
@@ -104,8 +107,8 @@ public static class MheCatalogSeeder
         new(
             "3",
             "Factory 3",
-            40.7336,
-            -89.5890,
+            CampusCenterLat,
+            CampusCenterLon,
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12365", "12366"],
@@ -118,8 +121,8 @@ public static class MheCatalogSeeder
         new(
             "4",
             "Factory 4",
-            40.7536,
-            -89.5890,
+            CampusCenterLat,
+            CampusCenterLon,
             new Dictionary<string, string[]>
             {
                 ["FORKLIFT"] = ["12375", "12376"],
@@ -130,6 +133,10 @@ public static class MheCatalogSeeder
                 ["OTHERS"] = ["12388"]
             })
     ];
+
+    private static bool IsLegacySeedCenter(double lat, double lon) =>
+        Math.Abs(lon - CampusCenterLon) < 0.0001
+        && (Math.Abs(lat - 40.7136) < 0.0001 || Math.Abs(lat - 40.7336) < 0.0001 || Math.Abs(lat - 40.7536) < 0.0001);
 
     public static async Task SeedAsync(MheDbContext db, CancellationToken ct = default)
     {
@@ -151,7 +158,7 @@ public static class MheCatalogSeeder
                     Timezone = "UTC",
                     CenterLatitude = spec.CenterLat,
                     CenterLongitude = spec.CenterLon,
-                    GeofenceRadiusMeters = 2500,
+                    GeofenceRadiusMeters = 5000,
                     IsActive = true,
                     IsPilot = false,
                     CreatedAt = utcNow
@@ -159,10 +166,29 @@ public static class MheCatalogSeeder
                 db.Factories.Add(factory);
                 await db.SaveChangesAsync(ct);
             }
-            else if (!string.Equals(factory.Name, spec.Name, StringComparison.Ordinal))
+            else
             {
-                factory.Name = spec.Name;
-                await db.SaveChangesAsync(ct);
+                var changed = false;
+                if (!string.Equals(factory.Name, spec.Name, StringComparison.Ordinal))
+                {
+                    factory.Name = spec.Name;
+                    changed = true;
+                }
+                if (IsLegacySeedCenter(factory.CenterLatitude, factory.CenterLongitude))
+                {
+                    factory.CenterLatitude = CampusCenterLat;
+                    factory.CenterLongitude = CampusCenterLon;
+                    changed = true;
+                }
+                if (factory.GeofenceRadiusMeters < 5000)
+                {
+                    factory.GeofenceRadiusMeters = 5000;
+                    changed = true;
+                }
+                if (changed)
+                {
+                    await db.SaveChangesAsync(ct);
+                }
             }
 
             if (factory.DispatchConfig is null)
@@ -216,11 +242,26 @@ public static class MheCatalogSeeder
                         await db.SaveChangesAsync(ct);
                         existingAssetNumbers[assetNum] = asset;
                     }
-                    else if (asset.MheTypeId != mheType.Id)
+                    else
                     {
-                        asset.MheTypeId = mheType.Id;
-                        asset.UpdatedAt = utcNow;
-                        await db.SaveChangesAsync(ct);
+                        var assetDirty = false;
+                        if (asset.MheTypeId != mheType.Id)
+                        {
+                            asset.MheTypeId = mheType.Id;
+                            assetDirty = true;
+                        }
+                        if (asset.LastLatitude.HasValue && asset.LastLongitude.HasValue
+                            && IsLegacySeedCenter(asset.LastLatitude.Value, asset.LastLongitude.Value))
+                        {
+                            asset.LastLatitude = factory.CenterLatitude;
+                            asset.LastLongitude = factory.CenterLongitude;
+                            assetDirty = true;
+                        }
+                        if (assetDirty)
+                        {
+                            asset.UpdatedAt = utcNow;
+                            await db.SaveChangesAsync(ct);
+                        }
                     }
 
                     await EnsureOperatorSlotForAssetAsync(db, factory, mheType, asset, utcNow, ct);
@@ -320,7 +361,17 @@ public static class MheCatalogSeeder
         foreach (var ps in PlaceSpecs)
         {
             var code = $"F{factory.Code}-{ps.Suffix}";
-            if (existingLocMap.ContainsKey(code)) continue;
+            if (existingLocMap.TryGetValue(code, out var existingLoc))
+            {
+                // Migrate legacy per-factory shifted placeholder coords (40.7136/40.7336/40.7536 + offset) to shared campus coords
+                if (Math.Abs(existingLoc.Longitude - (CampusCenterLon + ps.LonOffset)) < 0.0001
+                    && IsLegacySeedCenter(existingLoc.Latitude - ps.LatOffset, CampusCenterLon))
+                {
+                    existingLoc.Latitude = CampusCenterLat + ps.LatOffset;
+                    existingLoc.Longitude = CampusCenterLon + ps.LonOffset;
+                }
+                continue;
+            }
 
             db.FactoryLocations.Add(new FactoryLocation
             {
@@ -364,6 +415,13 @@ public static class MheCatalogSeeder
                 db.FactoryRoadNodes.Add(node);
                 await db.SaveChangesAsync(ct);
                 existingNodes[nodeCode] = node;
+            }
+            else if (Math.Abs(node.Longitude - (CampusCenterLon + ps.LonOffset)) < 0.0001
+                && IsLegacySeedCenter(node.Latitude - ps.LatOffset, CampusCenterLon))
+            {
+                node.Latitude = CampusCenterLat + ps.LatOffset;
+                node.Longitude = CampusCenterLon + ps.LonOffset;
+                await db.SaveChangesAsync(ct);
             }
             placeNodes.Add(node);
         }
@@ -469,11 +527,11 @@ public static class MheCatalogSeeder
             });
         }
 
-        var hasAvail = await db.DriverAvailabilities
+        var existingAvail = await db.DriverAvailabilities
             .IgnoreQueryFilters()
-            .AnyAsync(a => a.FactoryId == factory.Id && a.DriverId == driver.Id, ct);
+            .FirstOrDefaultAsync(a => a.FactoryId == factory.Id && a.DriverId == driver.Id, ct);
 
-        if (!hasAvail)
+        if (existingAvail is null)
         {
             db.DriverAvailabilities.Add(new DriverAvailability
             {
@@ -487,6 +545,13 @@ public static class MheCatalogSeeder
                 LastLocationAt = utcNow,
                 UpdatedAt = utcNow
             });
+        }
+        else if (existingAvail.CurrentLatitude.HasValue && existingAvail.CurrentLongitude.HasValue
+            && IsLegacySeedCenter(existingAvail.CurrentLatitude.Value, existingAvail.CurrentLongitude.Value))
+        {
+            existingAvail.CurrentLatitude = factory.CenterLatitude;
+            existingAvail.CurrentLongitude = factory.CenterLongitude;
+            existingAvail.UpdatedAt = utcNow;
         }
 
         await db.SaveChangesAsync(ct);

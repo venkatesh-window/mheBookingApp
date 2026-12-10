@@ -32,13 +32,28 @@ const CATEGORY_ORDER: readonly string[] = [
           <div>
             <h1 class="page-title">Request Material Handling Equipment</h1>
             <p class="page-sub">
-              Factory: {{ store.factory()?.factoryName || 'Authorized Factory' }}
+              Pickup and drop places apply across the entire plant; selected factory filters which fleet vehicles are searched.
             </p>
           </div>
         </div>
 
         <section class="form-section" aria-label="Dispatch Details">
           <h2 class="section-title">Dispatch Details</h2>
+
+          @if (!store.authRequired() && store.availableFactories().length > 1) {
+            <div class="field-group">
+              <label class="field-label" for="vehicleSearchFactory">Search Vehicles in Factory</label>
+              <select
+                id="vehicleSearchFactory"
+                class="text-input select-input"
+                [value]="store.selectedFactoryId()"
+                (change)="onFactorySelect($any($event.target).value)">
+                @for (fac of store.availableFactories(); track fac.id) {
+                  <option [value]="fac.id">{{ fac.name }}</option>
+                }
+              </select>
+            </div>
+          }
 
           <div class="field-group">
             <label class="field-label" for="mheCategory">Select Equipment Category</label>
@@ -231,7 +246,7 @@ const CATEGORY_ORDER: readonly string[] = [
           <button
             type="submit"
             class="btn btn-primary submit-btn"
-            [disabled]="submitting() || !store.isProvisioned() || (bookingType() === 'SCHEDULED' && scheduledAvailability() !== null && !scheduledAvailability()!.canSchedule)">
+            [disabled]="submitting() || loadingCatalog() || !store.isProvisioned() || (bookingType() === 'SCHEDULED' && scheduledAvailability() !== null && !scheduledAvailability()!.canSchedule)">
             @if (submitting()) {
               <span>Submitting Request...</span>
             } @else if (bookingType() === 'SCHEDULED') {
@@ -546,20 +561,31 @@ export class HomeBookingComponent implements OnInit {
 
   private lastFactorySelection = '';
   private initialized = false;
+  private preferredPickupName: string | null = null;
+  private preferredDropName: string | null = null;
+  private preferredMheName: string | null = null;
 
   constructor() {
     effect(() => {
       const fid = this.store.selectedFactoryId();
       if (this.initialized && fid && fid !== this.lastFactorySelection) {
         this.lastFactorySelection = fid;
-        this.selectedPickup.set(null);
-        this.selectedDrop.set(null);
-        this.selectedMheId.set(null);
+        // Preserve chosen pickup/drop place names and category name; only reload vehicles/IDs for the selected factory.
+        this.preferredPickupName = this.selectedPickup()?.label ?? this.preferredPickupName;
+        this.preferredDropName = this.selectedDrop()?.label ?? this.preferredDropName;
+        const currentMhe = this.mheTypes().find((m) => m.id === this.selectedMheId());
+        this.preferredMheName = currentMhe?.name ?? this.preferredMheName;
         this.scheduledAvailability.set(null);
         this.scheduleSearchError.set(null);
         this.loadFactoryData();
       }
     });
+  }
+
+  onFactorySelect(factoryId: string): void {
+    const clean = factoryId?.trim();
+    if (!clean || clean === this.store.selectedFactoryId()) return;
+    this.store.setSelectedFactoryId(clean);
   }
 
   ngOnInit(): void {
@@ -583,7 +609,17 @@ export class HomeBookingComponent implements OnInit {
     });
 
     this.api.getFactoryLocations().subscribe({
-      next: (locs) => this.locations.set(locs),
+      next: (locs) => {
+        this.locations.set(locs);
+        if (this.preferredPickupName) {
+          const matchedPickup = locs.find((l) => l.isPickupAllowed && l.name === this.preferredPickupName);
+          if (matchedPickup) this.setPickupFromLocation(matchedPickup);
+        }
+        if (this.preferredDropName) {
+          const matchedDrop = locs.find((l) => l.isDropAllowed && l.name === this.preferredDropName);
+          if (matchedDrop) this.setDropFromLocation(matchedDrop);
+        }
+      },
       error: (err) => this.submitError.set(err?.error?.detail || 'Failed to load factory locations.')
     });
 
@@ -591,7 +627,12 @@ export class HomeBookingComponent implements OnInit {
       next: (types) => {
         this.mheTypes.set(types);
         const sorted = this.orderedMheTypes();
-        if (sorted.length > 0 && !this.selectedMheId()) {
+        const preserved = this.preferredMheName
+          ? sorted.find((m) => m.name === this.preferredMheName)
+          : undefined;
+        if (preserved) {
+          this.selectedMheId.set(preserved.id);
+        } else if (sorted.length > 0 && (!this.selectedMheId() || !sorted.some((m) => m.id === this.selectedMheId()))) {
           this.selectedMheId.set(sorted[0].id);
         }
         this.loadingCatalog.set(false);
@@ -608,11 +649,13 @@ export class HomeBookingComponent implements OnInit {
 
   onMheSelect(mheId: string): void {
     this.selectedMheId.set(mheId || null);
+    this.preferredMheName = this.mheTypes().find((m) => m.id === mheId)?.name ?? null;
     this.onScheduleParameterChange();
   }
 
   onPickupSelect(locationId: string): void {
     if (!locationId) {
+      this.preferredPickupName = null;
       this.selectedPickup.set(null);
       return;
     }
@@ -624,6 +667,7 @@ export class HomeBookingComponent implements OnInit {
 
   onDropSelect(locationId: string): void {
     if (!locationId) {
+      this.preferredDropName = null;
       this.selectedDrop.set(null);
       return;
     }
@@ -634,6 +678,7 @@ export class HomeBookingComponent implements OnInit {
   }
 
   setPickupFromLocation(loc: FactoryLocation): void {
+    this.preferredPickupName = loc.name;
     this.selectedPickup.set({
       factoryLocationId: loc.id,
       label: loc.name,
@@ -643,6 +688,7 @@ export class HomeBookingComponent implements OnInit {
   }
 
   setDropFromLocation(loc: FactoryLocation): void {
+    this.preferredDropName = loc.name;
     this.selectedDrop.set({
       factoryLocationId: loc.id,
       label: loc.name,

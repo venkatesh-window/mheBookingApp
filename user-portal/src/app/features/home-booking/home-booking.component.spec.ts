@@ -183,4 +183,114 @@ describe('HomeBookingComponent', () => {
     expect(el.textContent).toContain('#12346');
     expect(el.textContent).toContain('2 free slot(s)');
   });
+
+  it('should preserve selected pickup, drop, and equipment category name when switching factory for vehicle search', () => {
+    store.setAuthRequired(false);
+    store.setAvailableFactories([
+      { id: 'fac-1', code: '1', name: 'Factory 1' },
+      { id: 'fac-2', code: '2', name: 'Factory 2' }
+    ]);
+    store.setSelectedFactoryId('fac-1');
+
+    const fixture = TestBed.createComponent(HomeBookingComponent);
+    fixture.detectChanges();
+    flushInitialData();
+    fixture.detectChanges();
+
+    const cmp = fixture.componentInstance;
+    cmp.onPickupSelect('loc-1'); // Pt ware house
+    cmp.onDropSelect('loc-2');   // Sfo dock
+    cmp.onMheSelect('mhe-tug');  // Tugger
+
+    // Switch factory to Factory 2 (used only for vehicle lookup)
+    cmp.onFactorySelect('fac-2');
+    fixture.detectChanges();
+
+    httpMock.expectOne((r) => r.url.endsWith('/factory/context')).flush({
+      factoryId: 'fac-2',
+      factoryCode: '2',
+      factoryName: 'Factory 2',
+      timezone: 'UTC',
+      centerLatitude: 40.6936,
+      centerLongitude: -89.5890,
+      geofenceRadiusMeters: 5000,
+      contextType: 'USER_PORTAL',
+      dispatchConfig: {
+        initialRadiusMeters: 100,
+        radiusIncrementMeters: 100,
+        expansionIntervalSeconds: 13,
+        maxRadiusMeters: 2000,
+        scheduledReleaseLeadMinutes: 15,
+        scheduledBookingGraceMinutes: 30,
+        otpTtlSeconds: 300,
+        otpMaxAttempts: 5,
+        delayThresholdSeconds: 180,
+        routeDeviationThresholdMeters: 25,
+        routeDeviationConsecutivePoints: 3,
+        staleLocationThresholdSeconds: 30,
+        driverHeartbeatTtlSeconds: 120,
+        reNotifyAfterRejection: false,
+        requireEmployeeDeliveryConfirmation: false
+      }
+    });
+
+    httpMock.expectOne((r) => r.url.endsWith('/factory/locations')).flush([
+      {
+        id: 'fac2-loc-1',
+        code: 'F2-01',
+        name: 'Pt ware house',
+        locationType: 'WAREHOUSE',
+        zoneName: 'Factory Yard',
+        latitude: 40.6938,
+        longitude: -89.5888,
+        isPickupAllowed: true,
+        isDropAllowed: true
+      },
+      {
+        id: 'fac2-loc-2',
+        code: 'F2-14',
+        name: 'Sfo dock',
+        locationType: 'DOCK',
+        zoneName: 'Factory Yard',
+        latitude: 40.6933,
+        longitude: -89.5894,
+        isPickupAllowed: true,
+        isDropAllowed: true
+      }
+    ]);
+
+    httpMock.expectOne((r) => r.url.endsWith('/mhe/types')).flush([
+      {
+        id: 'fac2-mhe-fl',
+        code: 'FORKLIFT',
+        name: 'Forklift',
+        description: 'Forklift',
+        minCapacityKg: 1000,
+        maxCapacityKg: 5000,
+        defaultSpeedMps: 3.5,
+        iconKey: 'forklift',
+        totalOperationalUnits: 2,
+        currentlyAvailableUnits: 2
+      },
+      {
+        id: 'fac2-mhe-tug',
+        code: 'TUGGER',
+        name: 'Tugger',
+        description: 'Tugger',
+        minCapacityKg: 500,
+        maxCapacityKg: 3500,
+        defaultSpeedMps: 3.2,
+        iconKey: 'forklift',
+        totalOperationalUnits: 2,
+        currentlyAvailableUnits: 2
+      }
+    ]);
+
+    fixture.detectChanges();
+    expect(cmp.selectedPickup()?.label).toBe('Pt ware house');
+    expect(cmp.selectedPickup()?.factoryLocationId).toBe('fac2-loc-1');
+    expect(cmp.selectedDrop()?.label).toBe('Sfo dock');
+    expect(cmp.selectedDrop()?.factoryLocationId).toBe('fac2-loc-2');
+    expect(cmp.selectedMheId()).toBe('fac2-mhe-tug');
+  });
 });

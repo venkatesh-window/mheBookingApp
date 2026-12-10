@@ -216,6 +216,28 @@ public sealed class OpenAccessModeIntegrationTests
         var pickup = locs.First(l => l.Name == "Bay 7");
         var drop = locs.First(l => l.Name == "Sfo dock");
 
+        // 2a. Verify Factory 2 exposes the exact same 26 places and coordinates (factory selects fleet vehicles only)
+        var fac2 = boot.Factories.First(f => f.Code == "2");
+        var asset12355 = boot.MheAssets.First(a => a.FactoryId == fac2.Id && a.AssetNumber == "12355");
+        using var f2LocsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
+        f2LocsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        f2LocsReq.Headers.Add("X-Factory-Id", fac2.Id.ToString());
+        var f2Locs = await (await client.SendAsync(f2LocsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
+        Assert.Equal(26, f2Locs!.Count);
+        var f2Pickup = f2Locs.First(l => l.Name == "Bay 7");
+        Assert.Equal(pickup.Latitude, f2Pickup.Latitude, 5);
+        Assert.Equal(pickup.Longitude, f2Pickup.Longitude, 5);
+
+        var schedStartF2 = DateTimeOffset.UtcNow.AddHours(4);
+        using var f2AvailReq = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStartF2.ToString("O"))}&durationMinutes=30&mheTypeId={asset12355.MheTypeId}");
+        f2AvailReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        f2AvailReq.Headers.Add("X-Factory-Id", fac2.Id.ToString());
+        var f2Avail = await (await client.SendAsync(f2AvailReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
+        Assert.Contains(f2Avail!.AvailableVehicles, v => v.AssetNumber == "12355");
+        Assert.DoesNotContain(f2Avail.AvailableVehicles, v => v.AssetNumber == "12345");
+
         // 2b. Scheduled availability search finds both unbooked Forklifts for a future time window
         var schedStart = DateTimeOffset.UtcNow.AddHours(3);
         using var availReq = new HttpRequestMessage(
