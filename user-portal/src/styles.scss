@@ -194,7 +194,7 @@ textarea {
 .tracking-grid .tl-dot.drop { border-radius: 2px; background: #dc2626; }
 .tracking-grid .tl-kicker { font-size: 11px; text-transform: uppercase; color: var(--ink-muted); font-weight: 700; }
 .tracking-grid .tl-place { font-size: 14px; font-weight: 700; color: var(--ink-primary); }
-.tracking-grid .uber-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tracking-grid .uber-stats { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .tracking-grid .stat-tile { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-muted); display: flex; flex-direction: column; gap: 2px; }
 .tracking-grid .stat-tile span { font-size: 11px; color: var(--ink-muted); }
 .tracking-grid .stat-tile strong { font-size: 14px; color: var(--ink-primary); }

@@ -342,6 +342,27 @@ describe('LiveTrackingComponent (Phase 5)', () => {
     expect(text).toContain('Dock A');
     expect(text).toContain('Bay B');
     expect(text).toContain('Cancel Ride');
+    expect(text).toContain('Estimated Arrival Time');
+    expect(text).not.toContain('Remaining Distance');
+
+    // Stale GPS flag should not display clunky "Unavailable / Stale" or "temporarily unavailable" text
+    fixture.componentInstance.latestSnapshot.set({
+      ...sampleSnapshot,
+      isStale: true,
+      etaSeconds: null,
+      estimatedArrivalAtUtc: null,
+      etaStatus: 'STALE_LOCATION',
+      etaConfidence: 'UNAVAILABLE',
+      processingMode: 'KALMAN_ONLY',
+      mapMatchConfidence: 0
+    });
+    fixture.detectChanges();
+    const staleText = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(staleText).not.toContain('Driver location temporarily unavailable');
+    expect(staleText).not.toContain('Unavailable / Stale');
+    expect(staleText).not.toContain('KALMAN_ONLY (0%)');
+    expect(staleText).not.toContain('ETA UNAVAILABLE');
+    expect(staleText).toContain('Driver approaching pickup');
 
     // Open cancel ride panel and confirm cancellation
     fixture.componentInstance.openCancelConfirm();

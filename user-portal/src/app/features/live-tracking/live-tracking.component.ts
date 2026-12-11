@@ -39,13 +39,14 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
             <div class="pill-group">
               <span class="status-pill" [class.danger]="b.status === 'CANCELLED'" [class.info]="b.status !== 'CANCELLED'">{{ b.status }}</span>
               @if (latestSnapshot()?.etaConfidence || latestTelemetry()?.etaConfidence; as conf) {
-                <span
-                  class="status-pill"
-                  [class.ok]="conf === 'HIGH'"
-                  [class.warn]="conf === 'PROVISIONAL'"
-                  [class.danger]="conf === 'LOW' || conf === 'UNAVAILABLE'">
-                  ETA {{ conf }}
-                </span>
+                @if (conf === 'HIGH' || conf === 'PROVISIONAL') {
+                  <span
+                    class="status-pill"
+                    [class.ok]="conf === 'HIGH'"
+                    [class.warn]="conf === 'PROVISIONAL'">
+                    ETA {{ conf }}
+                  </span>
+                }
               }
             </div>
           </div>
@@ -74,7 +75,7 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
             @if (b.status !== 'CANCELLED' && b.status !== 'COMPLETED') {
               <div class="map-eta-chip" aria-live="polite">
                 <div class="eta-chip-main">{{ etaDurationLabel() }}</div>
-                <div class="eta-chip-sub">{{ remainingDistanceLabel() }} · ETA {{ estimatedArrivalTimeLabel() }}</div>
+                <div class="eta-chip-sub">Arrives {{ estimatedArrivalTimeLabel() }}</div>
               </div>
             }
           </div>
@@ -159,12 +160,8 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
 
               <div class="uber-stats">
                 <div class="stat-tile">
-                  <span>Remaining Distance</span>
-                  <strong class="mono">{{ remainingDistanceLabel() }}</strong>
-                </div>
-                <div class="stat-tile">
-                  <span>Estimated Arrival</span>
-                  <strong class="mono">{{ estimatedArrivalTimeLabel() }}</strong>
+                  <span>Estimated Arrival Time</span>
+                  <strong class="mono">{{ etaDurationLabel() }} · Arrives {{ estimatedArrivalTimeLabel() }}</strong>
                 </div>
               </div>
 
@@ -763,10 +760,6 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
     const b = this.booking();
     if (!b) return 'Live MHE Tracking';
 
-    const t = this.latestTelemetry();
-    const s = this.latestSnapshot();
-    const isStale = t?.isStale ?? s?.isStale ?? false;
-
     switch (b.status) {
       case 'CANCELLED':
         return 'Ride cancelled';
@@ -778,11 +771,11 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
       case 'COMPLETED':
         return 'Destination reached';
       case 'EN_ROUTE_TO_DESTINATION':
-        return isStale ? 'Driver location temporarily unavailable' : 'Driver travelling to destination';
+        return 'Driver travelling to destination';
       case 'ACCEPTED':
       case 'EN_ROUTE_TO_PICKUP':
-        if (!this.driverCoords()) return 'Waiting for driver location';
-        return isStale ? 'Driver location temporarily unavailable' : 'Driver approaching pickup';
+        if (!this.driverCoords()) return 'Locating operator...';
+        return 'Driver approaching pickup';
       default:
         return 'Live MHE Assignment & Tracking';
     }
@@ -795,7 +788,7 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
     if (s?.remainingDistanceMeters != null) return `${Math.round(s.remainingDistanceMeters)} m`;
     const r = this.activeRoute();
     if (r?.isAvailable) return `${Math.round(r.totalDistanceMeters)} m`;
-    return 'Unavailable (no route)';
+    return 'Locating...';
   }
 
   etaDurationLabel(): string {
@@ -804,25 +797,28 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
     const s = this.latestSnapshot();
     if (s?.etaSeconds != null) return this.formatDuration(s.etaSeconds);
     const r = this.activeRoute();
-    if (!r?.isAvailable) return 'Unavailable (no route)';
-    return 'Awaiting GPS speed';
+    if (r?.isAvailable && r.estimatedDurationSeconds > 0) return this.formatDuration(r.estimatedDurationSeconds);
+    return 'Calculating...';
   }
 
   estimatedArrivalTimeLabel(): string {
     const t = this.latestTelemetry();
     const etaIso = t?.estimatedArrivalAtUtc ?? this.latestSnapshot()?.estimatedArrivalAtUtc;
     if (etaIso) return this.formatTime(etaIso);
-    const status = t?.etaStatus ?? this.latestSnapshot()?.etaStatus;
-    if (status === 'STALE_LOCATION') return 'Unavailable (stale GPS)';
-    return 'Unavailable';
+    const secs =
+      t?.etaSeconds ??
+      this.latestSnapshot()?.etaSeconds ??
+      (this.activeRoute()?.isAvailable ? this.activeRoute()?.estimatedDurationSeconds : null);
+    if (secs != null && secs > 0) return this.formatTime(new Date(Date.now() + secs * 1000).toISOString());
+    return 'Calculating...';
   }
 
   telemetryFreshness(): string {
     const t = this.latestTelemetry();
     const ts = t?.lastUpdatedAtUtc ?? this.latestSnapshot()?.lastLocationAtUtc;
+    if (!ts) return 'Connecting live GPS...';
     const isStale = t?.isStale ?? this.latestSnapshot()?.isStale ?? false;
-    if (!ts) return 'Waiting for driver location';
-    return isStale ? `Unavailable / Stale (${this.formatTime(ts)})` : `Live (${this.formatTime(ts)})`;
+    return isStale ? `Updated ${this.formatTime(ts)}` : `Live · ${this.formatTime(ts)}`;
   }
 
   mapMatchSummary(): string | null {
@@ -831,6 +827,7 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
     const mode = t?.processingMode ?? s?.processingMode;
     const conf = t?.mapMatchConfidence ?? s?.mapMatchConfidence;
     if (!mode || mode === 'RAW') return null;
+    if (mode === 'KALMAN_ONLY' && (!conf || conf <= 0)) return null;
     if (conf != null) return `${mode} (${Math.round(conf * 100)}%)`;
     return mode;
   }
