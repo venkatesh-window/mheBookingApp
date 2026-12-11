@@ -176,6 +176,48 @@ import { FactoryLocation, RouteSummary, SearchingAvailableVehicle } from '../../
       color: #f2b705;
       flex-shrink: 0;
     }
+
+    .mhe-live-driver {
+      position: relative;
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mhe-live-pulse {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(242, 183, 5, 0.35);
+      animation: mheDriverBeacon 2s ease-out infinite;
+    }
+
+    .mhe-live-core {
+      position: relative;
+      z-index: 2;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: #12161c;
+      border: 2.5px solid #f2b705;
+      color: #f2b705;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.42);
+    }
+
+    .mhe-live-core svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    @keyframes mheDriverBeacon {
+      0% { transform: scale(0.75); opacity: 0.9; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
   `]
 })
 export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy {
@@ -202,9 +244,10 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly endpointsLayer = L.layerGroup();
   private readonly availableVehiclesLayer = L.layerGroup();
   private readonly routeLayer = L.layerGroup();
-  private driverMarker: L.CircleMarker | null = null;
+  private driverMarker: L.Marker | null = null;
   private driverHeadingLine: L.Polyline | null = null;
   private hasFittedEndpoints = false;
+  private hasFittedDriver = false;
 
   get hasDriverMarkerInstance(): boolean {
     return this.driverMarker !== null;
@@ -435,14 +478,34 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
 
     if (this.route?.isAvailable && this.route.polyline.length >= 2) {
       const latlngs = this.route.polyline.map((pt) => [pt[0], pt[1]] as L.LatLngTuple);
+      L.polyline(latlngs, {
+        color: '#ffffff',
+        weight: 8,
+        opacity: 0.92,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(this.routeLayer);
+
       const poly = L.polyline(latlngs, {
         color: '#1558d6',
         weight: 4.5,
-        opacity: 0.92
+        opacity: 0.96,
+        lineCap: 'round',
+        lineJoin: 'round'
       }).addTo(this.routeLayer);
 
       if (fitOnLoad) {
-        this.map.fitBounds(poly.getBounds().pad(0.2));
+        const bounds = poly.getBounds();
+        if (this.driverPosition) {
+          bounds.extend([this.driverPosition.latitude, this.driverPosition.longitude]);
+        }
+        if (this.pickup) {
+          bounds.extend([this.pickup.latitude, this.pickup.longitude]);
+        }
+        if (this.drop) {
+          bounds.extend([this.drop.latitude, this.drop.longitude]);
+        }
+        this.map.fitBounds(bounds.pad(0.22), { maxZoom: 18 });
       }
       return;
     }
@@ -457,7 +520,7 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
           color: '#334155',
           weight: 2.5,
           dashArray: '6 8',
-          opacity: 0.7
+          opacity: 0.65
         }
       ).addTo(this.routeLayer);
     }
@@ -475,20 +538,45 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
         this.driverHeadingLine.remove();
         this.driverHeadingLine = null;
       }
+      this.hasFittedDriver = false;
       return;
     }
 
     const pos: L.LatLngTuple = [this.driverPosition.latitude, this.driverPosition.longitude];
     if (!this.driverMarker) {
-      this.driverMarker = L.circleMarker(pos, {
-        radius: 10,
-        color: '#11161c',
-        weight: 2.5,
-        fillColor: '#f2b705',
-        fillOpacity: 1
-      })
-        .bindTooltip('Assigned MHE Operator', { permanent: false })
+      const liveIcon = L.divIcon({
+        className: '',
+        html: `<div class="mhe-live-driver" aria-label="Assigned MHE operator live location">
+                 <span class="mhe-live-pulse"></span>
+                 <span class="mhe-live-core">
+                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                     <path d="M5 17h10v-5H5z"></path>
+                     <path d="M15 12l2-4h3"></path>
+                     <path d="M18 5v12h3"></path>
+                     <circle cx="7" cy="18" r="2"></circle>
+                     <circle cx="14" cy="18" r="2"></circle>
+                   </svg>
+                 </span>
+               </div>`,
+        iconSize: [40, 40],
+        iconAnchor: [20, 20]
+      });
+
+      this.driverMarker = L.marker(pos, { icon: liveIcon, zIndexOffset: 900 })
+        .bindTooltip('Assigned MHE Operator (Live)', { permanent: false, direction: 'top' })
         .addTo(this.map);
+
+      if (!this.hasFittedDriver) {
+        this.hasFittedDriver = true;
+        const pts: L.LatLngTuple[] = [pos];
+        if (this.pickup) pts.push([this.pickup.latitude, this.pickup.longitude]);
+        if (this.drop) pts.push([this.drop.latitude, this.drop.longitude]);
+        if (pts.length >= 2) {
+          this.map.fitBounds(L.latLngBounds(pts).pad(0.28), { maxZoom: 18 });
+        } else {
+          this.map.setView(pos, 17);
+        }
+      }
     } else {
       // Smoothly move the existing Leaflet marker instead of recreating the map or marker instance
       this.driverMarker.setLatLng(pos);

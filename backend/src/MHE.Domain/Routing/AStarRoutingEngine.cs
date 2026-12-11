@@ -144,13 +144,17 @@ public sealed class AStarRoutingEngine : IAStarRoutingEngine
             && originSnap.PrimaryNodeId.Value == goalSnap.PrimaryNodeId.Value)
         {
             var sameNode = graph.Nodes[originSnap.PrimaryNodeId.Value];
+            var microDist = Math.Round(GeoMath.HaversineMeters(originSnap.ProjectedLatitude, originSnap.ProjectedLongitude, goalLat, goalLon), 2);
+            var polyPts = microDist > 0.5
+                ? new List<double[]> { new[] { originSnap.ProjectedLatitude, originSnap.ProjectedLongitude }, new[] { goalLat, goalLon } }
+                : new List<double[]> { new[] { sameNode.Latitude, sameNode.Longitude }, new[] { sameNode.Latitude, sameNode.Longitude } };
             return Result.Success(new CalculatedRoute(
                 legType,
                 [sameNode.Id],
                 Array.Empty<Guid>(),
-                [[sameNode.Latitude, sameNode.Longitude]],
-                0.0,
-                0.0,
+                polyPts,
+                microDist,
+                microDist > 0.5 ? Math.Round(microDist / mheSpeed, 1) : 0.0,
                 sameNode.Id,
                 sameNode.Id,
                 algId,

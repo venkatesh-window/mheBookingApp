@@ -677,6 +677,30 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
               if (this.pingLat == null) this.pingLat = snap.driverLatitude;
               if (this.pingLon == null) this.pingLon = snap.driverLongitude;
             }
+            const yardLat = this.liveLat() ?? this.pingLat;
+            const yardLon = this.liveLon() ?? this.pingLon;
+            if (
+              (snap.isStale || snap.driverLatitude == null)
+              && yardLat != null
+              && yardLon != null
+              && this.haversineMeters(yardLat, yardLon, b.pickup.latitude, b.pickup.longitude) <= 5000
+              && (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP' || b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION')
+            ) {
+              void this.offlineQueue.sendOrBufferGps({
+                pointId: crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+                bookingId: this.bookingId,
+                latitude: yardLat,
+                longitude: yardLon,
+                accuracyMeters: 5,
+                speedMps: null,
+                headingDeg: null,
+                clientTimestampUtc: new Date().toISOString()
+              });
+            }
+            if (!snap.activeRoute?.isAvailable
+                && (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP' || b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION')) {
+              this.recalculateActiveRoute();
+            }
           },
           error: () => undefined
         });
@@ -699,21 +723,38 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
     this.gpsWatchStatus.set('ACTIVE');
     this.geoWatchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const anchor = this.booking()?.pickup;
+        const prof = this.store.profile();
+        const refLat = anchor?.latitude ?? prof?.currentLatitude;
+        const refLon = anchor?.longitude ?? prof?.currentLongitude;
+        if (refLat != null && refLon != null) {
+          const distFromCampus = this.haversineMeters(lat, lon, refLat, refLon);
+          if (distFromCampus > 5000) {
+            this.gpsWatchStatus.set('ACTIVE');
+            this.noticeBanner.set(
+              `Browser GPS (${lat.toFixed(4)}, ${lon.toFixed(4)}) is ${(distFromCampus / 1000).toFixed(1)} km outside factory campus; keeping factory yard position active.`
+            );
+            return;
+          }
+        }
+
         this.gpsWatchStatus.set('ACTIVE');
-        this.liveLat.set(pos.coords.latitude);
-        this.liveLon.set(pos.coords.longitude);
+        this.liveLat.set(lat);
+        this.liveLon.set(lon);
         this.liveAccuracy.set(pos.coords.accuracy ?? null);
         this.liveSpeedMps.set(pos.coords.speed ?? null);
         this.liveHeadingDeg.set(pos.coords.heading ?? null);
         this.lastGpsTimestampIso.set(new Date(pos.timestamp).toISOString());
-        this.pingLat = pos.coords.latitude;
-        this.pingLon = pos.coords.longitude;
+        this.pingLat = lat;
+        this.pingLon = lon;
 
         void this.offlineQueue.sendOrBufferGps({
           pointId: crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
           bookingId: this.bookingId,
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
+          latitude: lat,
+          longitude: lon,
           accuracyMeters: pos.coords.accuracy ?? null,
           speedMps: pos.coords.speed ?? null,
           headingDeg: pos.coords.heading ?? null,
@@ -1113,5 +1154,16 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
       return;
     }
     this.otpRemainingSeconds.set(Math.max(0, Math.ceil((new Date(exp).getTime() - Date.now()) / 1000)));
+  }
+
+  private haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const r = 6371000;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 }

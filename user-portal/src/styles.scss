@@ -172,3 +172,34 @@ textarea {
     border-color: #bfd3f8;
   }
 }
+
+.tracking-grid .map-holder { position: relative; height: 480px; }
+.tracking-grid .map-eta-chip { position: absolute; top: 12px; right: 12px; z-index: 600; background: #11161c; color: #fff; padding: 8px 12px; border-radius: 10px; box-shadow: 0 8px 20px rgba(0,0,0,0.28); border: 1px solid rgba(242,183,5,0.45); pointer-events: none; }
+.tracking-grid .eta-chip-main { font-size: 16px; font-weight: 800; color: #f2b705; line-height: 1.15; }
+.tracking-grid .eta-chip-sub { font-size: 11px; color: #d4dbe3; margin-top: 2px; }
+.tracking-grid .uber-card { overflow: hidden; }
+.tracking-grid .uber-hero { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; background: #11161c; color: #fff; }
+.tracking-grid .uber-hero-kicker { font-size: 15px; font-weight: 700; }
+.tracking-grid .uber-hero-sub { font-size: 12px; color: #b7c2ce; margin-top: 2px; }
+.tracking-grid .uber-eta-box { text-align: right; background: #1c242d; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(242,183,5,0.5); }
+.tracking-grid .uber-eta-val { display: block; font-size: 16px; font-weight: 800; color: #f2b705; }
+.tracking-grid .uber-eta-dist { font-size: 11px; color: #d4dbe3; }
+.tracking-grid .uber-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.tracking-grid .uber-driver-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: var(--accent-primary-soft); border: 1px solid #e2bc54; border-radius: var(--radius-sm); }
+.tracking-grid .uber-mhe-badge { display: flex; align-items: center; gap: 10px; }
+.tracking-grid .uber-timeline { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; background: var(--bg-canvas); border-radius: var(--radius-sm); border: 1px solid var(--border-hairline); }
+.tracking-grid .tl-stop { display: flex; align-items: center; gap: 10px; }
+.tracking-grid .tl-dot { width: 10px; height: 10px; flex-shrink: 0; }
+.tracking-grid .tl-dot.pickup { border-radius: 50%; background: #16a34a; }
+.tracking-grid .tl-dot.drop { border-radius: 2px; background: #dc2626; }
+.tracking-grid .tl-kicker { font-size: 11px; text-transform: uppercase; color: var(--ink-muted); font-weight: 700; }
+.tracking-grid .tl-place { font-size: 14px; font-weight: 700; color: var(--ink-primary); }
+.tracking-grid .uber-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tracking-grid .stat-tile { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-muted); display: flex; flex-direction: column; gap: 2px; }
+.tracking-grid .stat-tile span { font-size: 11px; color: var(--ink-muted); }
+.tracking-grid .stat-tile strong { font-size: 14px; color: var(--ink-primary); }
+.tracking-grid .pipeline-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-muted); }
+.tracking-grid .btn-cancel-outline { width: 100%; background: var(--status-danger-bg); color: var(--status-danger); border: 1px solid #f3c1bd; }
+.tracking-grid .cancel-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--radius-sm); background: var(--status-danger-bg); border: 1px solid #f3c1bd; }
+.tracking-grid .cancel-title { font-size: 13px; font-weight: 700; color: var(--status-danger); }
+.tracking-grid .cancel-actions { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -37,7 +37,7 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
               <h1>{{ trackingHeadline() }}</h1>
             </div>
             <div class="pill-group">
-              <span class="status-pill info">{{ b.status }}</span>
+              <span class="status-pill" [class.danger]="b.status === 'CANCELLED'" [class.info]="b.status !== 'CANCELLED'">{{ b.status }}</span>
               @if (latestSnapshot()?.etaConfidence || latestTelemetry()?.etaConfidence; as conf) {
                 <span
                   class="status-pill"
@@ -70,19 +70,26 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
               [driverPosition]="driverCoords()"
               [driverHeadingDeg]="driverHeadingDeg()"
               [route]="activeRoute()" />
+
+            @if (b.status !== 'CANCELLED' && b.status !== 'COMPLETED') {
+              <div class="map-eta-chip" aria-live="polite">
+                <div class="eta-chip-main">{{ etaDurationLabel() }}</div>
+                <div class="eta-chip-sub">{{ remainingDistanceLabel() }} · ETA {{ estimatedArrivalTimeLabel() }}</div>
+              </div>
+            }
           </div>
 
           <div class="map-footer">
             <span class="footer-note">
               SignalR: <strong>{{ signalr.connectionState() }}</strong>
               @if (activeRoute()?.algorithmIdentifier; as alg) {
-                · Path Engine: <code>{{ alg }}</code>
+                · Engine: <code>{{ alg }}</code>
               }
             </span>
             <button
               type="button"
               class="btn btn-secondary btn-sm"
-              [disabled]="recalculating()"
+              [disabled]="recalculating() || b.status === 'CANCELLED' || b.status === 'COMPLETED'"
               (click)="recalculateRoute()">
               {{ recalculating() ? 'Recalculating Route...' : 'Recalculate Route' }}
             </button>
@@ -90,62 +97,121 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
         </section>
 
         <aside class="side-stack">
-          <div class="cat-card card-pad">
-            <h2>Allocated Equipment &amp; Live ETA</h2>
-            @if (b.allocatedMheAsset; as asset) {
-              <div class="asset-banner">
-                <div>
-                  <span class="asset-label">MHE Asset Number</span>
-                  <div class="asset-num">{{ asset.assetNumber }}</div>
-                </div>
-                <span class="status-pill ok">{{ asset.capacityKg }} kg</span>
+          <div class="cat-card uber-card">
+            <div class="uber-hero">
+              <div>
+                <div class="uber-hero-kicker">{{ trackingHeadline() }}</div>
+                <div class="uber-hero-sub">{{ telemetryFreshness() }}</div>
               </div>
-            }
+              <div class="uber-eta-box">
+                <span class="uber-eta-val mono">{{ etaDurationLabel() }}</span>
+                <span class="uber-eta-dist mono">{{ remainingDistanceLabel() }}</span>
+              </div>
+            </div>
 
-            <dl class="meta-list">
-              <div>
-                <dt>Tracking Status</dt>
-                <dd>{{ trackingHeadline() }}</dd>
-              </div>
-              <div>
-                <dt>Category</dt>
-                <dd>{{ b.mheTypeName }}</dd>
-              </div>
-              <div>
-                <dt>Operator</dt>
-                <dd>{{ b.assignedDriver?.displayName || '-' }} ({{ b.assignedDriver?.driverCode || '-' }})</dd>
-              </div>
-              <div>
-                <dt>Pickup</dt>
-                <dd>{{ b.pickup.label }}</dd>
-              </div>
-              <div>
-                <dt>Destination</dt>
-                <dd>{{ b.drop.label }}</dd>
-              </div>
-              <div>
-                <dt>Remaining Distance</dt>
-                <dd class="mono">{{ remainingDistanceLabel() }}</dd>
-              </div>
-              <div>
-                <dt>Estimated Remaining</dt>
-                <dd class="mono">{{ etaDurationLabel() }}</dd>
-              </div>
-              <div>
-                <dt>Estimated Arrival</dt>
-                <dd class="mono">{{ estimatedArrivalTimeLabel() }}</dd>
-              </div>
-              <div>
-                <dt>Last GPS Update</dt>
-                <dd>{{ telemetryFreshness() }}</dd>
-              </div>
-              @if (mapMatchSummary(); as mm) {
-                <div>
-                  <dt>Position Pipeline</dt>
-                  <dd class="mono">{{ mm }}</dd>
+            <div class="uber-body">
+              @if (b.status === 'CANCELLED') {
+                <div class="err-msg">
+                  Ride Cancelled{{ cancellationReasonText(b) ? ': ' + cancellationReasonText(b) : '.' }}
                 </div>
               }
-            </dl>
+
+              <div class="uber-driver-row">
+                <div class="uber-mhe-badge">
+                  <app-icon name="forklift" [size]="20" />
+                  <div>
+                    <div class="asset-label">MHE Asset</div>
+                    <div class="asset-num">{{ b.allocatedMheAsset?.assetNumber || 'Allocating' }}</div>
+                  </div>
+                </div>
+                @if (b.allocatedMheAsset?.capacityKg; as cap) {
+                  <span class="status-pill ok">{{ cap }} kg</span>
+                }
+              </div>
+
+              <dl class="meta-list">
+                <div>
+                  <dt>Category</dt>
+                  <dd>{{ b.mheTypeName }}</dd>
+                </div>
+                <div>
+                  <dt>Operator</dt>
+                  <dd>{{ b.assignedDriver?.displayName || '-' }} ({{ b.assignedDriver?.driverCode || '-' }})</dd>
+                </div>
+              </dl>
+
+              <div class="uber-timeline">
+                <div class="tl-stop">
+                  <span class="tl-dot pickup"></span>
+                  <div>
+                    <div class="tl-kicker">Pickup</div>
+                    <div class="tl-place">{{ b.pickup.label }}</div>
+                  </div>
+                </div>
+                <div class="tl-stop">
+                  <span class="tl-dot drop"></span>
+                  <div>
+                    <div class="tl-kicker">Destination</div>
+                    <div class="tl-place">{{ b.drop.label }}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="uber-stats">
+                <div class="stat-tile">
+                  <span>Remaining Distance</span>
+                  <strong class="mono">{{ remainingDistanceLabel() }}</strong>
+                </div>
+                <div class="stat-tile">
+                  <span>Estimated Arrival</span>
+                  <strong class="mono">{{ estimatedArrivalTimeLabel() }}</strong>
+                </div>
+              </div>
+
+              @if (mapMatchSummary(); as mm) {
+                <div class="pipeline-row">
+                  <span>Position Pipeline</span>
+                  <code class="mono">{{ mm }}</code>
+                </div>
+              }
+
+              @if (canCancelBooking()) {
+                @if (!cancelConfirmOpen()) {
+                  <button type="button" class="btn btn-cancel-outline" (click)="openCancelConfirm()">
+                    Cancel Ride
+                  </button>
+                } @else {
+                  <div class="cancel-panel">
+                    <div class="cancel-title">Cancel this MHE ride?</div>
+                    <input
+                      type="text"
+                      class="text-input"
+                      [value]="cancelReason()"
+                      (input)="cancelReason.set($any($event.target).value)"
+                      placeholder="Reason for cancellation (optional)" />
+                    <div class="cancel-actions">
+                      <button
+                        type="button"
+                        class="btn btn-danger btn-sm"
+                        [disabled]="cancelling()"
+                        (click)="confirmCancelBooking()">
+                        {{ cancelling() ? 'Cancelling...' : 'Confirm Cancel' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        [disabled]="cancelling()"
+                        (click)="cancelConfirmOpen.set(false)">
+                        Keep Ride
+                      </button>
+                    </div>
+                    @if (cancelError()) {
+                      <div class="err-msg">{{ cancelError() }}</div>
+                    }
+                  </div>
+                }
+              }
+            </div>
           </div>
 
           @if (b.status === 'OTP_PENDING' || otpCode()) {
@@ -313,49 +379,45 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
   `,
   styles: [`
     .tracking-grid { display: grid; grid-template-columns: 1fr; gap: 18px; }
-    @media (min-width: 1024px) {
-      .tracking-grid { grid-template-columns: 7fr 5fr; align-items: start; }
-    }
-    .map-panel, .card-pad { padding: 18px; }
-    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
-    .top-bar h1 { margin: 4px 0 0; font-size: 20px; }
+    @media (min-width: 1024px) { .tracking-grid { grid-template-columns: 7fr 5fr; align-items: start; } }
+    .map-panel, .card-pad { padding: 16px; }
+    .top-bar, .map-footer, .otp-head, .otp-meta, .otp-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .top-bar { align-items: flex-start; margin-bottom: 10px; }
+    .top-bar h1 { margin: 2px 0 0; font-size: 20px; }
     .pill-group { display: flex; flex-wrap: wrap; gap: 6px; }
-    .mono-ref { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--ink-muted); }
-    .alert-strip { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--radius-sm); border: 1px solid #f4d39d; background: var(--status-warn-bg); color: var(--status-warn); font-size: 13px; font-weight: 600; }
-    .map-holder { height: 420px; }
-    .map-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
+    .mono-ref { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--ink-muted); }
+    .alert-strip { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border-radius: var(--radius-sm); border: 1px solid #f4d39d; background: var(--status-warn-bg); color: var(--status-warn); font-size: 13px; font-weight: 600; }
+    .map-footer { margin-top: 10px; }
     .footer-note { font-size: 12px; color: var(--ink-muted); }
     .btn-sm { min-height: 36px; padding: 0 12px; font-size: 12px; }
-    .side-stack { display: flex; flex-direction: column; gap: 16px; }
-    h2 { margin: 0 0 12px; font-size: 16px; }
-    .asset-banner { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; margin-bottom: 14px; background: var(--accent-primary-soft); border: 1px solid #e2bc54; border-radius: var(--radius-sm); }
+    .side-stack { display: flex; flex-direction: column; gap: 14px; }
+    h2 { margin: 0 0 10px; font-size: 16px; }
     .asset-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--ink-secondary); }
-    .asset-num { font-family: var(--font-mono); font-size: 20px; font-weight: 800; }
-    .meta-list { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .asset-num { font-family: var(--font-mono); font-size: 18px; font-weight: 800; }
+    .meta-list { margin: 0; display: flex; flex-direction: column; gap: 6px; }
     .meta-list > div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border-hairline); }
     .meta-list dt { font-size: 13px; color: var(--ink-muted); }
     .meta-list dd { margin: 0; font-size: 13px; font-weight: 600; text-align: right; }
     .mono { font-family: var(--font-mono); }
     .otp-card { background: var(--status-info-bg); border: 1px solid #bfd3f8; display: flex; flex-direction: column; gap: 8px; }
-    .otp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .otp-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; color: var(--status-info); }
     .ok-title { color: var(--status-ok); }
     .otp-digits { font-family: var(--font-mono); font-size: 28px; font-weight: 800; letter-spacing: 0.2em; }
-    .otp-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-secondary); }
-    .otp-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+    .otp-meta, .otp-actions { font-size: 12px; color: var(--ink-secondary); }
     .otp-feedback { font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
     .verified-card { background: var(--status-ok-bg); border: 1px solid #b7dec4; }
     .verified-note, .confirm-copy { margin: 6px 0 0; font-size: 13px; color: var(--ink-secondary); }
     .confirm-card { border: 1px solid #e2bc54; background: var(--accent-primary-soft); display: flex; flex-direction: column; gap: 10px; }
-    .err-msg { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--status-danger-bg); color: var(--status-danger); border: 1px solid #f3c1bd; font-size: 13px; font-weight: 600; }
+    .err-msg, .ok-msg { padding: 8px 10px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; }
+    .err-msg { background: var(--status-danger-bg); color: var(--status-danger); border: 1px solid #f3c1bd; }
+    .ok-msg { background: var(--status-ok-bg); color: var(--status-ok); border: 1px solid #b7dec4; }
     .report-form { display: flex; flex-direction: column; gap: 10px; }
     .cat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .cat-btn { min-height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-surface); font-size: 12px; font-weight: 600; cursor: pointer; }
-    .cat-btn.is-active { background: var(--ink-primary); color: #ffffff; border-color: var(--ink-primary); }
+    .cat-btn.is-active { background: var(--ink-primary); color: #fff; border-color: var(--ink-primary); }
     .text-input { width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); font-size: 14px; }
-    .ok-msg { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--status-ok-bg); color: var(--status-ok); border: 1px solid #b7dec4; font-size: 13px; font-weight: 600; }
     .state-box { padding: 32px; text-align: center; color: var(--ink-secondary); }
-    .modal-backdrop { position: fixed; inset: 0; z-index: 1200; background: rgba(17, 22, 28, 0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 1200; background: rgba(17,22,28,0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
     .modal-card { width: 100%; max-width: 440px; padding: 22px; display: flex; flex-direction: column; gap: 16px; }
     .modal-head { display: flex; align-items: center; gap: 10px; color: var(--status-ok); }
     .modal-head h2 { margin: 0; font-size: 18px; }
@@ -380,6 +442,10 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
   readonly latestSnapshot = signal<TrackingSnapshot | null>(null);
   readonly deviationAlert = signal<RouteDeviationDetectedEvent | null>(null);
   readonly recalculating = signal(false);
+  readonly cancelConfirmOpen = signal(false);
+  readonly cancelReason = signal('');
+  readonly cancelling = signal(false);
+  readonly cancelError = signal<string | null>(null);
   readonly otpCode = signal<string | null>(null);
   readonly otpExpiresAtUtc = signal<string | null>(null);
   readonly otpResendAvailableAtUtc = signal<string | null>(null);
@@ -398,6 +464,7 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
   readonly reporting = signal(false);
   readonly reportConfirmation = signal<string | null>(null);
   private otpTickTimer: ReturnType<typeof setInterval> | null = null;
+  private autoRecalcAttempted = false;
 
   readonly issueCategories: { value: 'DRIVER_LATE' | 'WRONG_ROUTE' | 'NOT_MOVING' | 'OTHER'; label: string }[] = [
     { value: 'DRIVER_LATE', label: 'Driver Delayed' },
@@ -533,13 +600,12 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
       this.refreshOtpTimers();
       syncTick++;
       const status = this.booking()?.status;
-      if (syncTick % 5 === 0
-          && status
+      if (status
           && status !== 'COMPLETED'
           && status !== 'CANCELLED'
           && status !== 'EXPIRED'
           && status !== 'FAILED'
-          && this.signalr.connectionState() !== 'connected') {
+          && ((syncTick % 4 === 0 && this.signalr.connectionState() !== 'connected') || syncTick % 8 === 0)) {
         this.fetchBookingAndTracking(id);
       }
     }, 1000);
@@ -605,6 +671,12 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
                 this.driverCoords.set({ latitude: snap.driverLatitude, longitude: snap.driverLongitude });
                 this.driverHeadingDeg.set(snap.headingDeg ?? null);
               }
+              if (!this.autoRecalcAttempted
+                  && (!snap.activeRoute || !snap.activeRoute.isAvailable)
+                  && (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP' || b.status === 'EN_ROUTE_TO_DESTINATION')) {
+                this.autoRecalcAttempted = true;
+                this.recalculateRoute();
+              }
             },
             error: () => undefined
           });
@@ -614,11 +686,53 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
     });
   }
 
+  canCancelBooking(): boolean {
+    const status = this.booking()?.status;
+    return status === 'ACCEPTED'
+      || status === 'EN_ROUTE_TO_PICKUP'
+      || status === 'ARRIVED_AT_PICKUP'
+      || status === 'OTP_PENDING';
+  }
+
+  openCancelConfirm(): void {
+    this.cancelError.set(null);
+    this.cancelConfirmOpen.set(true);
+  }
+
+  cancellationReasonText(b: BookingResponse): string | null {
+    const entry = [...(b.history ?? [])].reverse().find((h) => h.newStatus === 'CANCELLED');
+    return entry?.reason ?? null;
+  }
+
+  confirmCancelBooking(): void {
+    this.cancelBooking(this.cancelReason().trim() || 'Cancelled by employee from live tracking screen');
+  }
+
+  cancelBooking(reason = 'Cancelled by employee from live tracking screen'): void {
+    const id = this.booking()?.bookingId;
+    if (!id || this.cancelling()) return;
+    this.cancelling.set(true);
+    this.cancelError.set(null);
+    this.api.cancelBooking(id, reason).subscribe({
+      next: (updated) => {
+        this.cancelling.set(false);
+        this.cancelConfirmOpen.set(false);
+        this.booking.set(updated);
+      },
+      error: (err) => {
+        this.cancelling.set(false);
+        this.cancelError.set(err?.error?.detail || err?.error?.message || 'Unable to cancel booking right now.');
+      }
+    });
+  }
+
   recalculateRoute(): void {
     const id = this.booking()?.bookingId;
-    if (!id) return;
+    if (!id || typeof this.api.recalculateRoute !== 'function') return;
+    const req$ = this.api.recalculateRoute(id);
+    if (!req$) return;
     this.recalculating.set(true);
-    this.api.recalculateRoute(id).subscribe({
+    req$.subscribe({
       next: (details) => {
         this.recalculating.set(false);
         this.activeRoute.set({
@@ -654,6 +768,8 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
     const isStale = t?.isStale ?? s?.isStale ?? false;
 
     switch (b.status) {
+      case 'CANCELLED':
+        return 'Ride cancelled';
       case 'ARRIVED_AT_PICKUP':
       case 'OTP_PENDING':
       case 'PICKUP_VERIFIED':

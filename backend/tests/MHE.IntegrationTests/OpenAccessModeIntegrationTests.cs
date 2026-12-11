@@ -173,6 +173,36 @@ public sealed class OpenAccessModeIntegrationTests
         var profile = await profileResp.Content.ReadFromJsonAsync<DriverProfileDto>(JsonOpts);
         Assert.Equal("AVAILABLE", profile!.AvailabilityStatus);
         Assert.Equal("12345", profile.AssignedMheAsset?.AssetNumber);
+
+        // Simulate stale off-campus GPS (e.g. developer browser geolocation far outside Peoria factory)
+        using (var scope = api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MheDbContext>();
+            var avail = await db.DriverAvailabilities.FirstAsync(a => a.DriverId == checkedIn.DriverId);
+            avail.CurrentLatitude = 9.9252;
+            avail.CurrentLongitude = 78.1198;
+            avail.LastLocationAt = DateTime.UtcNow.AddHours(-2);
+            await db.SaveChangesAsync();
+        }
+
+        // Re-checking in should snap off-campus coords back to Factory 1 center and refresh timestamp
+        var reCheckIn = await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
+        {
+            factoryId = fac1.Id,
+            mheAssetId = asset12345.Id,
+            mheTypeId = asset12345.MheTypeId
+        });
+        Assert.Equal(HttpStatusCode.OK, reCheckIn.StatusCode);
+
+        using var refreshedProfileReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/driver/profile");
+        refreshedProfileReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        refreshedProfileReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        refreshedProfileReq.Headers.Add("X-Driver-Id", checkedIn.DriverId.ToString());
+        var refreshedResp = await client.SendAsync(refreshedProfileReq);
+        Assert.Equal(HttpStatusCode.OK, refreshedResp.StatusCode);
+        var refreshedProfile = await refreshedResp.Content.ReadFromJsonAsync<DriverProfileDto>(JsonOpts);
+        Assert.InRange(refreshedProfile!.CurrentLatitude!.Value, 40.60, 40.80);
+        Assert.InRange(refreshedProfile.CurrentLongitude!.Value, -89.70, -89.50);
     }
 
     [Fact]

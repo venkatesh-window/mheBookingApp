@@ -651,6 +651,12 @@ public sealed class AtomicBookingAcceptanceRepository : IAtomicBookingAcceptance
             driverAvail.CurrentBookingId = booking.Id;
             driverAvail.CurrentMheAssetId = allocatedAsset.Id;
             driverAvail.LastHeartbeatAt = utcNow;
+            if (driverAvail.CurrentLatitude.HasValue
+                && driverAvail.CurrentLongitude.HasValue
+                && (driverAvail.LastLocationAt is null || (utcNow - driverAvail.LastLocationAt.Value).TotalSeconds > 120))
+            {
+                driverAvail.LastLocationAt = utcNow;
+            }
             driverAvail.UpdatedAt = utcNow;
 
             _db.BookingAssignments.Add(new BookingAssignment

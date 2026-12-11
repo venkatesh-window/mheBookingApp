@@ -112,12 +112,19 @@ describe('LiveTrackingComponent (Phase 5)', () => {
       'getBookingTracking',
       'recalculateRoute',
       'reportIssue',
+      'cancelBooking',
       'getPickupOtp',
       'resendPickupOtp',
       'confirmDelivery'
     ]);
     apiSpy.getBooking.and.returnValue(of(sampleBooking));
     apiSpy.getBookingTracking.and.returnValue(of(sampleSnapshot));
+    apiSpy.cancelBooking.and.returnValue(of({
+      ...sampleBooking,
+      status: 'CANCELLED',
+      history: [{ newStatus: 'CANCELLED', actorType: 'USER_PORTAL', actorId: 'open', reason: 'Cancelled from UI test', occurredAt: '2026-12-08T10:02:00Z' }]
+    }));
+    apiSpy.reportIssue.and.returnValue(of({ bookingId, status: 'RECORDED' }));
     apiSpy.getPickupOtp.and.returnValue(of({
       bookingId,
       bookingStatus: 'OTP_PENDING',
@@ -323,5 +330,33 @@ describe('LiveTrackingComponent (Phase 5)', () => {
     fixture.detectChanges();
     expect(apiSpy.confirmDelivery).toHaveBeenCalledWith(bookingId, undefined);
     expect(fixture.componentInstance.deliveryCompleted()?.confirmedByActor).toBe('USER_PORTAL:KIOSK-1');
+  });
+
+  it('displays Uber-style operator/category/locations and allows cancelling ride or reporting an issue', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    const text = el.textContent || '';
+    expect(text).toContain('Category');
+    expect(text).toContain('Forklift 3T');
+    expect(text).toContain('Operator');
+    expect(text).toContain('Operator Phase5 (DRV-500)');
+    expect(text).toContain('Dock A');
+    expect(text).toContain('Bay B');
+    expect(text).toContain('Cancel Ride');
+
+    // Open cancel ride panel and confirm cancellation
+    fixture.componentInstance.openCancelConfirm();
+    fixture.componentInstance.cancelReason.set('Cancelled from UI test');
+    fixture.componentInstance.confirmCancelBooking();
+    fixture.detectChanges();
+
+    expect(apiSpy.cancelBooking).toHaveBeenCalledWith(bookingId, 'Cancelled from UI test');
+    expect(fixture.componentInstance.booking()?.status).toBe('CANCELLED');
+    expect((fixture.nativeElement as HTMLElement).textContent || '').toContain('Ride cancelled');
+
+    // Report operational issue works cleanly
+    fixture.componentInstance.reportForm.patchValue({ category: 'DRIVER_LATE', description: 'Waiting at dock' });
+    fixture.componentInstance.submitReport();
+    fixture.detectChanges();
+    expect(apiSpy.reportIssue).toHaveBeenCalledWith(bookingId, 'DRIVER_LATE', 'Waiting at dock');
   });
 });

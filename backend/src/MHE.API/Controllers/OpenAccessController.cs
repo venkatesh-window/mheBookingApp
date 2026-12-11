@@ -319,10 +319,20 @@ public sealed class OpenAccessController : ControllerBase
                 avail.CurrentLongitude = request.Longitude.Value;
                 avail.LastLocationAt = utcNow;
             }
-            else if (!avail.CurrentLatitude.HasValue || !avail.CurrentLongitude.HasValue)
+            else if (!avail.CurrentLatitude.HasValue
+                || !avail.CurrentLongitude.HasValue
+                || GeoMath.HaversineMeters(
+                    factory.CenterLatitude,
+                    factory.CenterLongitude,
+                    avail.CurrentLatitude.Value,
+                    avail.CurrentLongitude.Value) > Math.Max(factory.GeofenceRadiusMeters, 2000))
             {
                 avail.CurrentLatitude = factory.CenterLatitude;
                 avail.CurrentLongitude = factory.CenterLongitude;
+                avail.LastLocationAt = utcNow;
+            }
+            else
+            {
                 avail.LastLocationAt = utcNow;
             }
             avail.UpdatedAt = utcNow;
