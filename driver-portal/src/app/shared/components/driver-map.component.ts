@@ -11,7 +11,7 @@ import {
   input
 } from '@angular/core';
 import * as L from 'leaflet';
-import { BookingLocation, RouteSummary } from '../../core/models/driver-portal.models';
+import { BookingLocation, DriverFactoryLocation, RouteSummary } from '../../core/models/driver-portal.models';
 
 @Component({
   selector: 'app-driver-map',
@@ -110,6 +110,7 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   readonly pickup = input<BookingLocation | null>(null);
   readonly drop = input<BookingLocation | null>(null);
+  readonly locations = input<DriverFactoryLocation[]>([]);
   readonly driverLatitude = input<number | null>(null);
   readonly driverLongitude = input<number | null>(null);
   readonly headingDegrees = input<number | null>(null);
@@ -117,6 +118,7 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   readonly targetGeofenceRadiusMeters = input<number>(20);
 
   private map: L.Map | null = null;
+  private readonly locationsLayer = L.layerGroup();
   private readonly endpointsLayer = L.layerGroup();
   private readonly routeLayer = L.layerGroup();
   private driverMarker: L.CircleMarker | null = null;
@@ -143,9 +145,11 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(this.map);
 
+    this.locationsLayer.addTo(this.map);
     this.routeLayer.addTo(this.map);
     this.endpointsLayer.addTo(this.map);
 
+    this.renderFactoryLocations();
     this.renderEndpointLayers();
     this.renderRouteLayer(true);
     this.updateDriverMarker();
@@ -155,6 +159,9 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if (!this.map) return;
 
+    if (changes['locations']) {
+      this.renderFactoryLocations();
+    }
     if (changes['pickup'] || changes['drop'] || changes['route'] || changes['targetGeofenceRadiusMeters']) {
       this.renderEndpointLayers();
     }
@@ -180,7 +187,24 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (lat != null && lon != null) return [lat, lon];
     const p = this.pickup();
     if (p) return [p.latitude, p.longitude];
-    return [40.6936, -89.589];
+    return [13.09715, 79.90455];
+  }
+
+  private renderFactoryLocations(): void {
+    if (!this.map) return;
+    this.locationsLayer.clearLayers();
+    for (const loc of this.locations()) {
+      L.circleMarker([loc.latitude, loc.longitude], {
+        radius: 4.5,
+        color: '#0d1217',
+        weight: 1.5,
+        fillColor: '#f2b705',
+        fillOpacity: 0.85
+      })
+        .bindTooltip(loc.name, { direction: 'top' })
+        .bindPopup(`<strong>${this.escapeHtml(loc.name)}</strong><br>${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}`)
+        .addTo(this.locationsLayer);
+    }
   }
 
   private renderEndpointLayers(): void {

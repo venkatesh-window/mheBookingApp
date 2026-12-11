@@ -33,8 +33,8 @@ describe('HomeBookingComponent', () => {
       factoryCode: 'PT',
       factoryName: 'PT',
       timezone: 'UTC',
-      centerLatitude: 40.6936,
-      centerLongitude: -89.5890,
+      centerLatitude: 13.09715,
+      centerLongitude: 79.90455,
       geofenceRadiusMeters: 2500,
       contextType: 'USER_PORTAL',
       dispatchConfig: {
@@ -60,23 +60,23 @@ describe('HomeBookingComponent', () => {
     locReq.flush([
       {
         id: 'loc-1',
-        code: 'F1-01',
-        name: 'Pt ware house',
+        code: 'FPT-27',
+        name: 'PT Warehouse',
         locationType: 'WAREHOUSE',
         zoneName: 'Factory Yard',
-        latitude: 40.6938,
-        longitude: -89.5888,
+        latitude: 13.099269,
+        longitude: 79.903978,
         isPickupAllowed: true,
         isDropAllowed: true
       },
       {
         id: 'loc-2',
-        code: 'F1-14',
-        name: 'Sfo dock',
+        code: 'FPT-15',
+        name: 'SFO DOCK',
         locationType: 'DOCK',
         zoneName: 'Factory Yard',
-        latitude: 40.6933,
-        longitude: -89.5894,
+        latitude: 13.099096,
+        longitude: 79.904663,
         isPickupAllowed: true,
         isDropAllowed: true
       }
@@ -211,8 +211,8 @@ describe('HomeBookingComponent', () => {
       factoryCode: 'RI',
       factoryName: 'RI',
       timezone: 'UTC',
-      centerLatitude: 40.6936,
-      centerLongitude: -89.5890,
+      centerLatitude: 13.09715,
+      centerLongitude: 79.90455,
       geofenceRadiusMeters: 5000,
       contextType: 'USER_PORTAL',
       dispatchConfig: {
@@ -237,23 +237,23 @@ describe('HomeBookingComponent', () => {
     httpMock.expectOne((r) => r.url.endsWith('/factory/locations')).flush([
       {
         id: 'fac2-loc-1',
-        code: 'F2-01',
-        name: 'Pt ware house',
+        code: 'FRI-27',
+        name: 'PT Warehouse',
         locationType: 'WAREHOUSE',
         zoneName: 'Factory Yard',
-        latitude: 40.6938,
-        longitude: -89.5888,
+        latitude: 13.099269,
+        longitude: 79.903978,
         isPickupAllowed: true,
         isDropAllowed: true
       },
       {
         id: 'fac2-loc-2',
-        code: 'F2-14',
-        name: 'Sfo dock',
+        code: 'FRI-15',
+        name: 'SFO DOCK',
         locationType: 'DOCK',
         zoneName: 'Factory Yard',
-        latitude: 40.6933,
-        longitude: -89.5894,
+        latitude: 13.099096,
+        longitude: 79.904663,
         isPickupAllowed: true,
         isDropAllowed: true
       }
@@ -287,9 +287,9 @@ describe('HomeBookingComponent', () => {
     ]);
 
     fixture.detectChanges();
-    expect(cmp.selectedPickup()?.label).toBe('Pt ware house');
+    expect(cmp.selectedPickup()?.label).toBe('PT Warehouse');
     expect(cmp.selectedPickup()?.factoryLocationId).toBe('fac2-loc-1');
-    expect(cmp.selectedDrop()?.label).toBe('Sfo dock');
+    expect(cmp.selectedDrop()?.label).toBe('SFO DOCK');
     expect(cmp.selectedDrop()?.factoryLocationId).toBe('fac2-loc-2');
     expect(cmp.selectedMheId()).toBe('fac2-mhe-bopt');
   });

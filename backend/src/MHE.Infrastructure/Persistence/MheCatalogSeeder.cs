@@ -44,42 +44,61 @@ public static class MheCatalogSeeder
         "STACKER"
     };
 
-    private static readonly (string Suffix, string Name, LocationType Type, double LatOffset, double LonOffset)[] PlaceSpecs =
+    private static readonly (string Suffix, string Name, LocationType Type, double Latitude, double Longitude)[] PlaceSpecs =
     [
-        ("01", "Pt ware house", LocationType.Warehouse, 0.0002, 0.0002),
-        ("02", "Pt yard", LocationType.Staging, 0.0005, 0.0002),
-        ("03", "Pt supermarket", LocationType.Staging, 0.0008, 0.0002),
-        ("04", "Bay 6", LocationType.Bay, 0.0002, 0.0006),
-        ("05", "Bay 7", LocationType.Bay, 0.0005, 0.0006),
-        ("06", "Bay 8", LocationType.Bay, 0.0008, 0.0006),
-        ("07", "Bay 9", LocationType.Bay, 0.0011, 0.0006),
-        ("08", "Bay 10", LocationType.Bay, 0.0014, 0.0006),
-        ("09", "Pain shop", LocationType.AssemblyLine, 0.0011, 0.0002),
-        ("10", "Bay everything", LocationType.Bay, 0.0014, 0.0002),
-        ("11", "Lsc 1 warehouse", LocationType.Warehouse, -0.0003, 0.0004),
-        ("12", "Lsc 2 warehouse", LocationType.Warehouse, -0.0006, 0.0004),
-        ("13", "Lsc 3 warehouse", LocationType.Warehouse, -0.0009, 0.0004),
-        ("14", "Sfo dock", LocationType.Dock, -0.0003, -0.0004),
-        ("15", "Lsc 2 dock", LocationType.Dock, -0.0006, -0.0004),
-        ("16", "Lsc 1 dock", LocationType.Dock, -0.0009, -0.0004),
-        ("17", "Lsc 3 dock", LocationType.Dock, -0.0012, -0.0004),
-        ("18", "Lsc 4 warehouse", LocationType.Warehouse, -0.0012, 0.0004),
-        ("19", "Body yard", LocationType.Staging, 0.0004, -0.0005),
-        ("20", "Engine yard", LocationType.Staging, 0.0008, -0.0005),
-        ("21", "Old shipment area", LocationType.Dock, 0.0012, -0.0005),
-        ("22", "New shipment area", LocationType.Dock, 0.0016, -0.0005),
-        ("23", "Tyre yard", LocationType.Staging, 0.0004, -0.0010),
-        ("24", "Oht vse", LocationType.AssemblyLine, 0.0008, -0.0010),
-        ("25", "ILC H2k - 1", LocationType.Warehouse, -0.0004, -0.0010),
-        ("26", "ILC H2k - 2", LocationType.Warehouse, -0.0008, -0.0010)
+        ("01", "SCRAP YD", LocationType.Staging, 13.098745, 79.902582),
+        ("02", "RI ENG YD", LocationType.Staging, 13.099076, 79.905817),
+        ("03", "HEX YD 2", LocationType.Staging, 13.098770, 79.903700),
+        ("04", "PT YD", LocationType.Staging, 13.098761, 79.904062),
+        ("05", "HEX FG", LocationType.Staging, 13.097007, 79.901743),
+        ("06", "OHT FG", LocationType.Staging, 13.095743, 79.902988),
+        ("07", "TIRE YD", LocationType.Staging, 13.096329, 79.905595),
+        ("08", "FUEL YD", LocationType.Staging, 13.095911, 79.906684),
+        ("09", "BODY YD", LocationType.Staging, 13.095472, 79.907421),
+        ("10", "AMT", LocationType.AssemblyLine, 13.099123, 79.903517),
+        ("11", "BHL", LocationType.AssemblyLine, 13.097251, 79.904351),
+        ("12", "ATP", LocationType.AssemblyLine, 13.095548, 79.906360),
+        ("13", "AFM", LocationType.AssemblyLine, 13.094473, 79.907616),
+        ("14", "PT DOCK", LocationType.Dock, 13.099108, 79.904163),
+        ("15", "SFO DOCK", LocationType.Dock, 13.099096, 79.904663),
+        ("16", "HEX LSC2 DOCK", LocationType.Dock, 13.098682, 79.906216),
+        ("17", "RI LSC1 DOCK", LocationType.Dock, 13.094099, 79.905890),
+        ("18", "ILC H2K (North)", LocationType.Warehouse, 13.099084, 79.905179),
+        ("19", "HEX LSC 3", LocationType.Warehouse, 13.098278, 79.903320),
+        ("20", "LSC 4", LocationType.Warehouse, 13.097241, 79.902002),
+        ("21", "ILC H2K (West)", LocationType.Warehouse, 13.096675, 79.902605),
+        ("22", "ILC H2K (East)", LocationType.Warehouse, 13.096629, 79.905800),
+        ("23", "HYD OIL", LocationType.Staging, 13.096272, 79.902747),
+        ("24", "LPG", LocationType.Staging, 13.096257, 79.903402),
+        ("25", "TOOLS", LocationType.Staging, 13.096323, 79.904898),
+        ("26", "Hourly Patrol, Whistle", LocationType.Staging, 13.099093, 79.906944),
+        ("27", "PT Warehouse", LocationType.Warehouse, 13.099269, 79.903978),
+        ("28", "Paint Shop", LocationType.AssemblyLine, 13.095933, 79.903570),
+        ("29", "Bay-1", LocationType.Bay, 13.097184, 79.906012),
+        ("30", "Bay-2", LocationType.Bay, 13.097167, 79.905741),
+        ("31", "Bay-3", LocationType.Bay, 13.097173, 79.905481),
+        ("32", "Bay-4", LocationType.Bay, 13.097832, 79.905168),
+        ("33", "Bay-5", LocationType.Bay, 13.097825, 79.904907),
+        ("34", "Bay-6", LocationType.Bay, 13.097053, 79.904054),
+        ("35", "Bay-7", LocationType.Bay, 13.097053, 79.903855),
+        ("36", "Bay-8", LocationType.Bay, 13.097048, 79.903632),
+        ("37", "Bay-9", LocationType.Bay, 13.097044, 79.903475),
+        ("38", "Bay-10", LocationType.Bay, 13.097044, 79.903284),
+        ("39", "Bay-12", LocationType.Bay, 13.097100, 79.902820),
+        ("40", "New Shipment", LocationType.Dock, 13.095601, 79.903118),
+        ("41", "Old Shipment", LocationType.Dock, 13.094468, 79.907122),
+        ("42", "PT Supermarket", LocationType.Staging, 13.098084, 79.903875),
+        ("43", "LSC-1", LocationType.Warehouse, 13.094698, 79.905812),
+        ("44", "LSC-2", LocationType.Warehouse, 13.098411, 79.906035),
+        ("45", "LSC-3", LocationType.Warehouse, 13.098146, 79.903448),
+        ("46", "LSC-4", LocationType.Warehouse, 13.097115, 79.902643)
     ];
 
-    private const double CampusCenterLat = 40.6936;
-    private const double CampusCenterLon = -89.5890;
+    private const double CampusCenterLat = 13.09715;
+    private const double CampusCenterLon = 79.90455;
 
-    private static bool IsLegacySeedCenter(double lat, double lon) =>
-        Math.Abs(lon - CampusCenterLon) < 0.0001
-        && (Math.Abs(lat - 40.7136) < 0.0001 || Math.Abs(lat - 40.7336) < 0.0001 || Math.Abs(lat - 40.7536) < 0.0001);
+    private static bool IsOutsidePlantCampus(double lat, double lon) =>
+        GeoMath.HaversineMeters(CampusCenterLat, CampusCenterLon, lat, lon) > 5000.0;
 
     public static async Task SeedAsync(MheDbContext db, CancellationToken ct = default)
     {
@@ -132,7 +151,7 @@ public static class MheCatalogSeeder
                     factory.Name = facSpec.Name;
                     changed = true;
                 }
-                if (IsLegacySeedCenter(factory.CenterLatitude, factory.CenterLongitude))
+                if (IsOutsidePlantCampus(factory.CenterLatitude, factory.CenterLongitude))
                 {
                     factory.CenterLatitude = CampusCenterLat;
                     factory.CenterLongitude = CampusCenterLon;
@@ -398,26 +417,19 @@ public static class MheCatalogSeeder
         Factory factory,
         CancellationToken ct)
     {
-        var lat = factory.CenterLatitude;
-        var lon = factory.CenterLongitude;
-
-        var legacyLocCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            $"F{factory.Code}-STAGE",
-            $"F{factory.Code}-DOCK-A",
-            $"F{factory.Code}-LINE-B",
-            $"F{factory.Code}-SHIP-C"
-        };
-
         var existingLocations = await db.FactoryLocations
             .IgnoreQueryFilters()
             .Where(l => l.FactoryId == factory.Id)
             .ToListAsync(ct);
 
         var locDirty = false;
+        var expectedLocCodes = PlaceSpecs
+            .Select(ps => $"F{factory.Code}-{ps.Suffix}")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         foreach (var loc in existingLocations)
         {
-            if (legacyLocCodes.Contains(loc.Code) && loc.IsActive)
+            if (!expectedLocCodes.Contains(loc.Code) && loc.IsActive)
             {
                 loc.IsActive = false;
                 loc.IsPickupAllowed = false;
@@ -433,11 +445,21 @@ public static class MheCatalogSeeder
             var code = $"F{factory.Code}-{ps.Suffix}";
             if (existingLocMap.TryGetValue(code, out var existingLoc))
             {
-                if (Math.Abs(existingLoc.Longitude - (CampusCenterLon + ps.LonOffset)) < 0.0001
-                    && IsLegacySeedCenter(existingLoc.Latitude - ps.LatOffset, CampusCenterLon))
+                if (!string.Equals(existingLoc.Name, ps.Name, StringComparison.Ordinal)
+                    || existingLoc.LocationType != ps.Type
+                    || Math.Abs(existingLoc.Latitude - ps.Latitude) > 0.000001
+                    || Math.Abs(existingLoc.Longitude - ps.Longitude) > 0.000001
+                    || !existingLoc.IsActive
+                    || !existingLoc.IsPickupAllowed
+                    || !existingLoc.IsDropAllowed)
                 {
-                    existingLoc.Latitude = CampusCenterLat + ps.LatOffset;
-                    existingLoc.Longitude = CampusCenterLon + ps.LonOffset;
+                    existingLoc.Name = ps.Name;
+                    existingLoc.LocationType = ps.Type;
+                    existingLoc.Latitude = ps.Latitude;
+                    existingLoc.Longitude = ps.Longitude;
+                    existingLoc.IsActive = true;
+                    existingLoc.IsPickupAllowed = true;
+                    existingLoc.IsDropAllowed = true;
                     locDirty = true;
                 }
                 continue;
@@ -450,8 +472,8 @@ public static class MheCatalogSeeder
                 Name = ps.Name,
                 LocationType = ps.Type,
                 ZoneName = "Factory Yard",
-                Latitude = lat + ps.LatOffset,
-                Longitude = lon + ps.LonOffset,
+                Latitude = ps.Latitude,
+                Longitude = ps.Longitude,
                 IsPickupAllowed = true,
                 IsDropAllowed = true,
                 IsActive = true
@@ -485,8 +507,8 @@ public static class MheCatalogSeeder
                     NodeCode = nodeCode,
                     Name = ps.Name,
                     NodeType = RoadNodeType.StationEntry,
-                    Latitude = lat + ps.LatOffset,
-                    Longitude = lon + ps.LonOffset,
+                    Latitude = ps.Latitude,
+                    Longitude = ps.Longitude,
                     IsRestrictedZone = false,
                     IsActive = true
                 };
@@ -494,11 +516,17 @@ public static class MheCatalogSeeder
                 existingNodes[nodeCode] = node;
                 nodeDirty = true;
             }
-            else if (Math.Abs(node.Longitude - (CampusCenterLon + ps.LonOffset)) < 0.0001
-                && IsLegacySeedCenter(node.Latitude - ps.LatOffset, CampusCenterLon))
+            else if (!string.Equals(node.Name, ps.Name, StringComparison.Ordinal)
+                || Math.Abs(node.Latitude - ps.Latitude) > 0.000001
+                || Math.Abs(node.Longitude - ps.Longitude) > 0.000001
+                || !node.IsActive
+                || node.IsRestrictedZone)
             {
-                node.Latitude = CampusCenterLat + ps.LatOffset;
-                node.Longitude = CampusCenterLon + ps.LonOffset;
+                node.Name = ps.Name;
+                node.Latitude = ps.Latitude;
+                node.Longitude = ps.Longitude;
+                node.IsActive = true;
+                node.IsRestrictedZone = false;
                 nodeDirty = true;
             }
             placeNodes.Add(node);
@@ -508,47 +536,147 @@ public static class MheCatalogSeeder
             await db.SaveChangesAsync(ct);
         }
 
-        var existingEdges = (await db.FactoryRoadEdges
+        // Build k=4 nearest-neighbor graph + Prim MST across all 46 coordinates for natural connected paths
+        var desiredPairs = new HashSet<(int A, int B)>();
+        for (var i = 0; i < placeNodes.Count; i++)
+        {
+            var neighbors = Enumerable.Range(0, placeNodes.Count)
+                .Where(j => j != i)
+                .OrderBy(j => GeoMath.HaversineMeters(
+                    placeNodes[i].Latitude, placeNodes[i].Longitude,
+                    placeNodes[j].Latitude, placeNodes[j].Longitude))
+                .Take(4);
+            foreach (var j in neighbors)
+            {
+                desiredPairs.Add(i < j ? (i, j) : (j, i));
+            }
+        }
+
+        if (placeNodes.Count > 1)
+        {
+            var inMst = new bool[placeNodes.Count];
+            inMst[0] = true;
+            for (var step = 1; step < placeNodes.Count; step++)
+            {
+                var bestDist = double.MaxValue;
+                var bestU = 0;
+                var bestV = 0;
+                for (var u = 0; u < placeNodes.Count; u++)
+                {
+                    if (!inMst[u]) continue;
+                    for (var v = 0; v < placeNodes.Count; v++)
+                    {
+                        if (inMst[v]) continue;
+                        var d = GeoMath.HaversineMeters(
+                            placeNodes[u].Latitude, placeNodes[u].Longitude,
+                            placeNodes[v].Latitude, placeNodes[v].Longitude);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            bestU = u;
+                            bestV = v;
+                        }
+                    }
+                }
+                inMst[bestV] = true;
+                desiredPairs.Add(bestU < bestV ? (bestU, bestV) : (bestV, bestU));
+            }
+        }
+
+        var existingEdgeList = await db.FactoryRoadEdges
             .IgnoreQueryFilters()
             .Where(e => e.FactoryId == factory.Id)
-            .Select(e => e.EdgeCode)
-            .ToListAsync(ct))
+            .ToListAsync(ct);
+        var existingEdgeMap = existingEdgeList.ToDictionary(e => e.EdgeCode, StringComparer.OrdinalIgnoreCase);
+
+        var expectedEdgeCodes = desiredPairs
+            .Select(p => $"F{factory.Code}-RE-{PlaceSpecs[p.A].Suffix}-{PlaceSpecs[p.B].Suffix}")
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var edgeDirty = false;
-        void TryAddEdge(string suffix, FactoryRoadNode a, FactoryRoadNode b)
+        foreach (var (aIdx, bIdx) in desiredPairs)
         {
-            var edgeCode = $"F{factory.Code}-RE-{suffix}";
-            if (!existingEdges.Add(edgeCode)) return;
-
+            var a = placeNodes[aIdx];
+            var b = placeNodes[bIdx];
+            var edgeCode = $"F{factory.Code}-RE-{PlaceSpecs[aIdx].Suffix}-{PlaceSpecs[bIdx].Suffix}";
             var dist = Math.Max(10.0, GeoMath.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude));
-            db.FactoryRoadEdges.Add(new FactoryRoadEdge
-            {
-                FactoryId = factory.Id,
-                StartNodeId = a.Id,
-                EndNodeId = b.Id,
-                EdgeCode = edgeCode,
-                DistanceMeters = dist,
-                RoadType = RoadType.MainAisle,
-                IsOneWay = false,
-                RoadStatus = RoadStatus.Open,
-                IsRestrictedZone = false,
-                SpeedLimitMps = 4.0
-            });
-            edgeDirty = true;
-        }
 
-        // Connect all 26 places in a bidirectional loop + hub shortcuts for valid A* routes everywhere
-        for (var i = 0; i < placeNodes.Count; i++)
-        {
-            var next = (i + 1) % placeNodes.Count;
-            TryAddEdge($"LOOP-{i + 1}", placeNodes[i], placeNodes[next]);
-
-            if (i >= 2)
+            if (existingEdgeMap.TryGetValue(edgeCode, out var existingEdge))
             {
-                TryAddEdge($"HUB-{i + 1}", placeNodes[0], placeNodes[i]);
+                if (existingEdge.StartNodeId != a.Id
+                    || existingEdge.EndNodeId != b.Id
+                    || Math.Abs(existingEdge.DistanceMeters - dist) > 0.5
+                    || existingEdge.RoadStatus != RoadStatus.Open
+                    || existingEdge.IsRestrictedZone)
+                {
+                    existingEdge.StartNodeId = a.Id;
+                    existingEdge.EndNodeId = b.Id;
+                    existingEdge.DistanceMeters = dist;
+                    existingEdge.RoadStatus = RoadStatus.Open;
+                    existingEdge.IsRestrictedZone = false;
+                    edgeDirty = true;
+                }
+            }
+            else
+            {
+                db.FactoryRoadEdges.Add(new FactoryRoadEdge
+                {
+                    FactoryId = factory.Id,
+                    StartNodeId = a.Id,
+                    EndNodeId = b.Id,
+                    EdgeCode = edgeCode,
+                    DistanceMeters = dist,
+                    RoadType = RoadType.MainAisle,
+                    IsOneWay = false,
+                    RoadStatus = RoadStatus.Open,
+                    IsRestrictedZone = false,
+                    SpeedLimitMps = 4.0
+                });
+                edgeDirty = true;
             }
         }
+
+        var obsoleteSeededPrefixA = $"F{factory.Code}-RE-LOOP-";
+        var obsoleteSeededPrefixB = $"F{factory.Code}-RE-HUB-";
+        var obsoleteEdges = existingEdgeList
+            .Where(e => !expectedEdgeCodes.Contains(e.EdgeCode)
+                && (e.EdgeCode.StartsWith(obsoleteSeededPrefixA, StringComparison.OrdinalIgnoreCase)
+                    || e.EdgeCode.StartsWith(obsoleteSeededPrefixB, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        if (obsoleteEdges.Count > 0)
+        {
+            var obsIds = obsoleteEdges.Select(e => e.Id).ToList();
+            var usedInLocations = await db.DriverLocations
+                .IgnoreQueryFilters()
+                .Where(l => l.MatchedEdgeId.HasValue && obsIds.Contains(l.MatchedEdgeId.Value))
+                .Select(l => l.MatchedEdgeId!.Value)
+                .ToListAsync(ct);
+            var usedInDeviations = await db.RouteDeviationEvents
+                .IgnoreQueryFilters()
+                .Where(d => d.MatchedEdgeId.HasValue && obsIds.Contains(d.MatchedEdgeId.Value))
+                .Select(d => d.MatchedEdgeId!.Value)
+                .ToListAsync(ct);
+            var referencedIds = usedInLocations.Concat(usedInDeviations).ToHashSet();
+
+            foreach (var obs in obsoleteEdges)
+            {
+                if (referencedIds.Contains(obs.Id))
+                {
+                    if (obs.RoadStatus != RoadStatus.Closed)
+                    {
+                        obs.RoadStatus = RoadStatus.Closed;
+                        edgeDirty = true;
+                    }
+                }
+                else
+                {
+                    db.FactoryRoadEdges.Remove(obs);
+                    edgeDirty = true;
+                }
+            }
+        }
+
         if (edgeDirty)
         {
             await db.SaveChangesAsync(ct);
@@ -563,22 +691,32 @@ public static class MheCatalogSeeder
         var norm = bay.Trim().ToUpperInvariant();
         string? targetName = norm switch
         {
-            "WH" => "Pt ware house",
-            "BAY 6" => "Bay 6",
-            "BAY 7" => "Bay 7",
-            "BAY 8" => "Bay 8",
-            "BAY 9" => "Bay 9",
-            "BAY 10" => "Bay 10",
-            "PAINT PLANT" or "PAINTSHOP" => "Pain shop",
-            "LSC-1" or "LSC1" or "LSC - 1" => "Lsc 1 warehouse",
-            "LSC-2" => "Lsc 2 warehouse",
-            "OHT" or "OHT LOGISTICS" => "Oht vse",
-            "ENGINE YARD" => "Engine yard",
-            "SHIPMENT" or "EXT WH" => "New shipment area",
+            "WH" => "PT Warehouse",
+            "BAY 1" => "Bay-1",
+            "BAY 2" => "Bay-2",
+            "BAY 3" => "Bay-3",
+            "BAY 4" => "Bay-4",
+            "BAY 5" => "Bay-5",
+            "BAY 6" => "Bay-6",
+            "BAY 7" => "Bay-7",
+            "BAY 8" => "Bay-8",
+            "BAY 9" => "Bay-9",
+            "BAY 10" => "Bay-10",
+            "BAY 12" or "12" or "BAY 12 YARD" => "Bay-12",
+            "PAINT PLANT" or "PAINTSHOP" => "Paint Shop",
+            "LSC-1" or "LSC1" or "LSC - 1" => "LSC-1",
+            "LSC-2" => "LSC-2",
+            "LSC-3" => "LSC-3",
+            "LSC-4" => "LSC-4",
+            "OHT" or "OHT LOGISTICS" => "OHT FG",
+            "ENGINE YARD" => "RI ENG YD",
+            "SHIPMENT" or "EXT WH" => "New Shipment",
+            "TOOL ROOM" => "TOOLS",
+            "SCRAP YARD" => "SCRAP YD",
             _ => null
         };
         return targetName is null
-            ? locations.FirstOrDefault(l => string.Equals(l.Name, "Pt ware house", StringComparison.OrdinalIgnoreCase))
+            ? locations.FirstOrDefault(l => string.Equals(l.Name, "PT Warehouse", StringComparison.OrdinalIgnoreCase))
             : locations.FirstOrDefault(l => string.Equals(l.Name, targetName, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -698,7 +836,7 @@ public static class MheCatalogSeeder
                     dirty = true;
                 }
                 if (!asset.LastLatitude.HasValue || !asset.LastLongitude.HasValue
-                    || IsLegacySeedCenter(asset.LastLatitude.Value, asset.LastLongitude.Value))
+                    || IsOutsidePlantCampus(asset.LastLatitude.Value, asset.LastLongitude.Value))
                 {
                     asset.LastLatitude = initLat;
                     asset.LastLongitude = initLon;
@@ -859,8 +997,8 @@ public static class MheCatalogSeeder
                 });
                 linkDirty = true;
             }
-            else if (avail.CurrentLatitude.HasValue && avail.CurrentLongitude.HasValue
-                && IsLegacySeedCenter(avail.CurrentLatitude.Value, avail.CurrentLongitude.Value))
+            else if (!avail.CurrentLatitude.HasValue || !avail.CurrentLongitude.HasValue
+                || IsOutsidePlantCampus(avail.CurrentLatitude.Value, avail.CurrentLongitude.Value))
             {
                 avail.CurrentLatitude = initLat;
                 avail.CurrentLongitude = initLon;

@@ -110,6 +110,7 @@ describe('LiveTrackingComponent (Phase 5)', () => {
     apiSpy = jasmine.createSpyObj<UserPortalApiService>('UserPortalApiService', [
       'getBooking',
       'getBookingTracking',
+      'getFactoryLocations',
       'recalculateRoute',
       'reportIssue',
       'cancelBooking',
@@ -119,6 +120,19 @@ describe('LiveTrackingComponent (Phase 5)', () => {
     ]);
     apiSpy.getBooking.and.returnValue(of(sampleBooking));
     apiSpy.getBookingTracking.and.returnValue(of(sampleSnapshot));
+    apiSpy.getFactoryLocations.and.returnValue(of([
+      {
+        id: 'loc-bay7',
+        code: 'FPT-35',
+        name: 'Bay-7',
+        locationType: 'BAY',
+        zoneName: 'Factory Yard',
+        latitude: 13.097053,
+        longitude: 79.903855,
+        isPickupAllowed: true,
+        isDropAllowed: true
+      }
+    ]));
     apiSpy.cancelBooking.and.returnValue(of({
       ...sampleBooking,
       status: 'CANCELLED',

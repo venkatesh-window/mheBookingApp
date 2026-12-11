@@ -3,7 +3,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { UserPortalApiService } from '../../core/api/user-portal-api.service';
 import { FactoryContextStore } from '../../core/auth/factory-context.store';
-import { BookingResponse, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
+import { BookingResponse, FactoryLocation, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
 import { UserSignalRService } from '../../core/realtime/user-signalr.service';
 import { FactoryMapComponent } from '../../shared/components/factory-map.component';
 import { IndustrialIconComponent } from '../../shared/components/industrial-icon.component';
@@ -66,6 +66,7 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
               [centerLat]="b.pickup.latitude"
               [centerLon]="b.pickup.longitude"
               [geofenceRadiusMeters]="store.factory()?.geofenceRadiusMeters ?? 5000"
+              [locations]="factoryLocations()"
               [pickup]="b.pickup"
               [drop]="b.drop"
               [availableVehicles]="availableVehicles()"
@@ -377,6 +378,7 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
   readonly errorMsg = signal<string | null>(null);
   readonly booking = signal<BookingResponse | null>(null);
   readonly availableVehicles = signal<SearchingAvailableVehicle[]>([]);
+  readonly factoryLocations = signal<FactoryLocation[]>([]);
   readonly currentRadius = signal(100);
 
   ngOnInit(): void {
@@ -387,6 +389,10 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
       return;
     }
 
+    this.api.getFactoryLocations?.()?.subscribe({
+      next: (locs) => this.factoryLocations.set(locs),
+      error: () => undefined
+    });
     this.loadBooking(id);
     this.loadAvailableVehicles(id);
     void this.signalr.subscribeBooking(id);

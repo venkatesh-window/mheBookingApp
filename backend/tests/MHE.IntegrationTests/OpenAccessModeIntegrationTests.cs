@@ -232,8 +232,8 @@ public sealed class OpenAccessModeIntegrationTests
         var refreshedResp = await client.SendAsync(refreshedProfileReq);
         Assert.Equal(HttpStatusCode.OK, refreshedResp.StatusCode);
         var refreshedProfile = await refreshedResp.Content.ReadFromJsonAsync<DriverProfileDto>(JsonOpts);
-        Assert.InRange(refreshedProfile!.CurrentLatitude!.Value, 40.60, 40.80);
-        Assert.InRange(refreshedProfile.CurrentLongitude!.Value, -89.70, -89.50);
+        Assert.InRange(refreshedProfile!.CurrentLatitude!.Value, 13.08, 13.11);
+        Assert.InRange(refreshedProfile.CurrentLongitude!.Value, 79.89, 79.92);
     }
 
     [Fact]
@@ -279,28 +279,41 @@ public sealed class OpenAccessModeIntegrationTests
         })).Content.ReadFromJsonAsync<OpenDriverCheckInResponseDto>(JsonOpts);
         Assert.NotNull(checkIn);
 
-        // 2. User Portal loads PT 26 campus places
+        // 2. User Portal loads all 46 plant places with exact Thiruvallur coordinates
         using var locsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
         locsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
         locsReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         var locs = await (await client.SendAsync(locsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
-        Assert.Equal(26, locs!.Count);
-        Assert.Equal("Pt ware house", locs[0].Name);
-        Assert.Equal("ILC H2k - 2", locs[25].Name);
-        var pickup = locs.First(l => l.Name == "Bay 7");
-        var drop = locs.First(l => l.Name == "Sfo dock");
+        Assert.Equal(46, locs!.Count);
+        Assert.Equal("SCRAP YD", locs[0].Name);
+        Assert.Equal(13.098745, locs[0].Latitude, 6);
+        Assert.Equal(79.902582, locs[0].Longitude, 6);
+        Assert.Equal("PT Warehouse", locs[26].Name);
+        Assert.Equal(13.099269, locs[26].Latitude, 6);
+        Assert.Equal(79.903978, locs[26].Longitude, 6);
+        Assert.Equal("LSC-4", locs[45].Name);
+        var bay7 = locs.First(l => l.Name == "Bay-7");
+        Assert.Equal(13.097053, bay7.Latitude, 6);
+        Assert.Equal(79.903855, bay7.Longitude, 6);
+        // PT YD (~57m from WK15661's PT Warehouse home bay) is within the initial 100m search radius
+        var pickup = locs.First(l => l.Name == "PT YD");
+        var drop = locs.First(l => l.Name == "SFO DOCK");
+        Assert.Equal(13.098761, pickup.Latitude, 6);
+        Assert.Equal(79.904062, pickup.Longitude, 6);
+        Assert.Equal(13.099096, drop.Latitude, 6);
+        Assert.Equal(79.904663, drop.Longitude, 6);
 
-        // 2a. Verify RI exposes the exact same 26 places and RI-scoped vehicles (40418 not in PT)
+        // 2a. Verify RI exposes the exact same 46 places and RI-scoped vehicles (40418 not in PT)
         var facRi = boot.Factories.First(f => f.Code == "RI");
         var assetRiBopt = boot.MheAssets.First(a => a.FactoryId == facRi.Id && a.AssetNumber == "40418");
         using var riLocsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
         riLocsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
         riLocsReq.Headers.Add("X-Factory-Id", facRi.Id.ToString());
         var riLocs = await (await client.SendAsync(riLocsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
-        Assert.Equal(26, riLocs!.Count);
-        var riPickup = riLocs.First(l => l.Name == "Bay 7");
-        Assert.Equal(pickup.Latitude, riPickup.Latitude, 5);
-        Assert.Equal(pickup.Longitude, riPickup.Longitude, 5);
+        Assert.Equal(46, riLocs!.Count);
+        var riPickup = riLocs.First(l => l.Name == "PT YD");
+        Assert.Equal(pickup.Latitude, riPickup.Latitude, 6);
+        Assert.Equal(pickup.Longitude, riPickup.Longitude, 6);
 
         var schedStartRi = DateTimeOffset.UtcNow.AddHours(4);
         using var riAvailReq = new HttpRequestMessage(

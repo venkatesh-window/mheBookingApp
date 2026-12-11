@@ -36,8 +36,8 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
     maxSearchRadiusMeters: 2000,
     expansionIntervalSeconds: 13,
     eligibleDriversNotifiedCount: 1,
-    pickup: { role: 'PICKUP', label: 'Lsc 3 warehouse', latitude: 40.6927, longitude: -89.5886 },
-    drop: { role: 'DROP', label: 'Lsc 1 dock', latitude: 40.6927, longitude: -89.5894 },
+    pickup: { role: 'PICKUP', label: 'LSC-3', latitude: 13.098146, longitude: 79.903448 },
+    drop: { role: 'DROP', label: 'RI LSC1 DOCK', latitude: 13.094099, longitude: 79.90589 },
     createdAt: '2026-12-10T05:00:00Z',
     history: []
   };
@@ -46,8 +46,8 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
     {
       assetNumber: 'WK15661',
       mheTypeName: 'Forklift',
-      latitude: 40.6936,
-      longitude: -89.5890,
+      latitude: 13.099269,
+      longitude: 79.903978,
       distanceFromPickupMeters: 105
     }
   ];
@@ -61,11 +61,25 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
     apiSpy = jasmine.createSpyObj<UserPortalApiService>('UserPortalApiService', [
       'getBooking',
       'getAvailableVehicles',
+      'getFactoryLocations',
       'cancelBooking',
       'retryBooking'
     ]);
     apiSpy.getBooking.and.returnValue(of(sampleSearching));
     apiSpy.getAvailableVehicles.and.returnValue(of(sampleVehicles));
+    apiSpy.getFactoryLocations.and.returnValue(of([
+      {
+        id: 'loc-lsc3',
+        code: 'FPT-45',
+        name: 'LSC-3',
+        locationType: 'WAREHOUSE',
+        zoneName: 'Factory Yard',
+        latitude: 13.098146,
+        longitude: 79.903448,
+        isPickupAllowed: true,
+        isDropAllowed: true
+      }
+    ]));
     apiSpy.cancelBooking.and.returnValue(of({ ...sampleSearching, status: 'CANCELLED' }));
 
     const signalrMock = {
@@ -99,8 +113,8 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Lsc 3 warehouse');
-    expect(el.textContent).toContain('Lsc 1 dock');
+    expect(el.textContent).toContain('LSC-3');
+    expect(el.textContent).toContain('RI LSC1 DOCK');
     expect(el.textContent).toContain('Forklift');
     expect(el.textContent).toContain('1 available vehicle(s) shown on map');
     expect(el.querySelector('app-factory-map')).not.toBeNull();

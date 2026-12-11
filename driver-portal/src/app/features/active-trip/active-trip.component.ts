@@ -7,6 +7,7 @@ import { DriverPortalApiService } from '../../core/api/driver-portal-api.service
 import { DriverContextStore } from '../../core/auth/driver-context.store';
 import {
   DriverActiveBooking,
+  DriverFactoryLocation,
   DriverLocationUpdated,
   PickupVerificationStatusChangedEvent,
   RouteDeviationDetectedEvent,
@@ -118,6 +119,7 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
             <app-driver-map
               [pickup]="b.pickup"
               [drop]="b.drop"
+              [locations]="factoryLocations()"
               [driverLatitude]="liveLat()"
               [driverLongitude]="liveLon()"
               [headingDegrees]="liveHeadingDeg()"
@@ -314,6 +316,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
   readonly keypadKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Clear', '0', 'Del'] as const;
 
   readonly booking = signal<DriverActiveBooking | null>(null);
+  readonly factoryLocations = signal<DriverFactoryLocation[]>([]);
   readonly activeRoute = signal<RouteSummary | null>(null);
   readonly latestSnapshot = signal<TrackingSnapshot | null>(null);
   readonly latestTelemetry = signal<DriverLocationUpdated | null>(null);
@@ -355,6 +358,10 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.bookingId = this.route.snapshot.paramMap.get('bookingId') ?? '';
     void this.offlineQueue.refreshCount();
+    this.api.getFactoryLocations?.()?.subscribe({
+      next: (locs) => this.factoryLocations.set(locs),
+      error: () => undefined
+    });
     this.loadTrip();
 
     const p = this.store.profile();

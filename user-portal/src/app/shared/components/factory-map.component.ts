@@ -356,13 +356,14 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
     for (const loc of this.locations) {
       locPoints.push([loc.latitude, loc.longitude]);
       const marker = L.circleMarker([loc.latitude, loc.longitude], {
-        radius: 6,
-        color: '#11161c',
+        radius: 5.5,
+        color: '#0d1217',
         weight: 1.5,
-        fillColor: '#ffffff',
-        fillOpacity: 1
+        fillColor: '#f2b705',
+        fillOpacity: 0.9
       });
-      marker.bindTooltip(`${loc.name} (${loc.code})`, { direction: 'top' });
+      marker.bindTooltip(`${loc.name}`, { direction: 'top' });
+      marker.bindPopup(`<strong>${this.escapeHtml(loc.name)}</strong><br>${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}`);
       marker.on('click', () => this.stationClicked.emit(loc));
       marker.addTo(this.staticLayer);
     }

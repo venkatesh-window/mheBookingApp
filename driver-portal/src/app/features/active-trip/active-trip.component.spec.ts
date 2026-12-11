@@ -90,6 +90,7 @@ describe('ActiveTripComponent (Phase 5)', () => {
 
     apiSpy = jasmine.createSpyObj<DriverPortalApiService>('DriverPortalApiService', [
       'getProfile',
+      'getFactoryLocations',
       'getBookingForTrip',
       'getTrackingLatest',
       'recalculateRoute',
@@ -100,6 +101,20 @@ describe('ActiveTripComponent (Phase 5)', () => {
       'arriveAtDestination',
       'completeDelivery'
     ]);
+    apiSpy.getFactoryLocations.and.returnValue(of([
+      {
+        id: 'loc-pt-wh',
+        factoryId: sampleBooking.factoryId,
+        code: 'FPT-27',
+        name: 'PT Warehouse',
+        locationType: 'WAREHOUSE',
+        zoneName: 'Factory Yard',
+        latitude: 13.099269,
+        longitude: 79.903978,
+        isPickupAllowed: true,
+        isDropAllowed: true
+      }
+    ]));
     apiSpy.getProfile.and.returnValue(of({
       driverId: '44444444-4444-4444-4444-444444444444',
       driverCode: 'DRV-500',
@@ -196,6 +211,7 @@ describe('ActiveTripComponent (Phase 5)', () => {
     const mapComp = fixture.debugElement.query(By.directive(DriverMapComponent)).componentInstance as DriverMapComponent;
     expect(mapComp.hasDriverMarkerInstance).toBeTrue();
     expect(mapComp.currentDriverMarkerLatLng?.lat).toBeCloseTo(22.0, 4);
+    expect(mapComp.locations().length).toBe(1);
 
     bufferedCountSig.set(3);
     fixture.detectChanges();

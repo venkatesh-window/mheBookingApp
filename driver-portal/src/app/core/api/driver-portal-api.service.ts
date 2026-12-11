@@ -20,6 +20,7 @@ import {
   DriverActiveBooking,
   DriverArrivalRequest,
   DriverAvailabilityStatus,
+  DriverFactoryLocation,
   DriverProfile,
   IncomingBookingRequest,
   PilotFeedbackItem,
@@ -41,6 +42,10 @@ export class DriverPortalApiService {
 
   getProfile(): Observable<DriverProfile> {
     return this.http.get<DriverProfile>(`${this.baseUrl}/driver/profile`);
+  }
+
+  getFactoryLocations(): Observable<DriverFactoryLocation[]> {
+    return this.http.get<DriverFactoryLocation[]>(`${this.baseUrl}/factory/locations`);
   }
 
   getOpenBootstrap(factoryId?: string): Observable<{

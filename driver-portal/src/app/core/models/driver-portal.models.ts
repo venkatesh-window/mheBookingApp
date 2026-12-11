@@ -2,6 +2,19 @@ import { EquipmentAttributes } from '../auth/driver-context.store';
 
 export type DriverAvailabilityStatus = 'AVAILABLE' | 'ON_TRIP' | 'ON_BREAK' | 'OFFLINE';
 
+export interface DriverFactoryLocation {
+  id: string;
+  factoryId: string;
+  code: string;
+  name: string;
+  locationType: string;
+  zoneName: string;
+  latitude: number;
+  longitude: number;
+  isPickupAllowed: boolean;
+  isDropAllowed: boolean;
+}
+
 export interface BookingLocation {
   role: 'PICKUP' | 'DROP';
   factoryLocationId?: string | null;
