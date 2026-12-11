@@ -41,26 +41,13 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
           Back to Dispatch Home
         </button>
 
-        <div class="top-pills">
-          <span
-            class="status-pill"
-            [class.ok]="store.browserOnline() && signalR.connectionState() === 'connected'"
-            [class.warn]="store.browserOnline() && signalR.connectionState() !== 'connected'"
-            [class.danger]="!store.browserOnline()"
-          >
-            {{ store.browserOnline() ? 'Online · ' + signalR.connectionState() : 'Offline Mode' }}
-          </span>
-          <span
-            class="status-pill"
-            [class.ok]="gpsWatchStatus() === 'ACTIVE'"
-            [class.danger]="gpsWatchStatus() === 'PERMISSION_DENIED' || gpsWatchStatus() === 'UNAVAILABLE'"
-          >
-            GPS: {{ gpsWatchStatus() }}
-          </span>
-          <span class="status-pill" [class.warn]="offlineQueue.bufferedCount() > 0">
-            Buffered Points: {{ offlineQueue.bufferedCount() }}
-          </span>
-        </div>
+        @if (offlineQueue.bufferedCount() > 0) {
+          <div class="top-pills">
+            <span class="status-pill warn">
+              Buffered Points: {{ offlineQueue.bufferedCount() }}
+            </span>
+          </div>
+        }
       </div>
 
       @if (errorBanner()) {
@@ -98,44 +85,20 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
             </div>
             <div class="header-badges">
               <span class="status-pill info">{{ b.status }}</span>
-              @if (latestTelemetry()?.etaConfidence || latestSnapshot()?.etaConfidence; as conf) {
-                <span
-                  class="status-pill"
-                  [class.ok]="conf === 'HIGH'"
-                  [class.warn]="conf === 'PROVISIONAL'"
-                  [class.danger]="conf === 'LOW' || conf === 'UNAVAILABLE'"
-                >
-                  ETA {{ conf }}
-                </span>
-              }
             </div>
           </div>
 
           <div class="route-stops">
-            <div class="stop-card">
-              <span class="stop-label">Pickup Point</span>
+            <div class="stop-card pickup">
+              <span class="stop-label">Pickup Location</span>
               <strong>{{ b.pickup.label }}</strong>
               <code>{{ b.pickup.latitude | number:'1.5-5' }}, {{ b.pickup.longitude | number:'1.5-5' }}</code>
             </div>
 
-            <div class="stop-card">
-              <span class="stop-label">Drop Destination</span>
+            <div class="stop-card drop">
+              <span class="stop-label">Drop Location</span>
               <strong>{{ b.drop.label }}</strong>
               <code>{{ b.drop.latitude | number:'1.5-5' }}, {{ b.drop.longitude | number:'1.5-5' }}</code>
-            </div>
-
-            @if (b.allocatedMheAsset; as mhe) {
-              <div class="stop-card">
-                <span class="stop-label">Allocated MHE Asset</span>
-                <strong>{{ mhe.assetNumber }}</strong>
-                <span>{{ mhe.mheTypeName }} · {{ mhe.capacityKg }} kg</span>
-              </div>
-            }
-
-            <div class="stop-card">
-              <span class="stop-label">Navigation &amp; ETA</span>
-              <strong>{{ etaRemainingLabel() }}</strong>
-              <span>Remaining: {{ remainingDistanceLabel() }} · Waypoints: {{ activeRoute()?.nodeIds?.length ?? 0 }}</span>
             </div>
           </div>
         </section>
@@ -143,16 +106,14 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
         <div class="trip-grid">
           <section class="cat-card panel">
             <div class="panel-title">
-              <h3>Yard Navigation Map</h3>
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                [disabled]="recalculatingRoute() || !store.browserOnline()"
-                (click)="recalculateActiveRoute()"
-              >
-                <app-driver-icon name="refresh" [size]="14" />
-                <span>{{ recalculatingRoute() ? 'Recalculating...' : 'Recalculate Route' }}</span>
-              </button>
+              <h3>
+                @if (b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION' || b.status === 'ARRIVED_AT_DESTINATION' || activeRoute()?.legType === 'LEG_TO_DESTINATION') {
+                  Shortest Route: Pickup to Drop Location
+                } @else {
+                  Shortest Route to Pickup
+                }
+              </h3>
+              <span class="geofence-chip">20m Geofence</span>
             </div>
             <app-driver-map
               [pickup]="b.pickup"
@@ -161,48 +122,16 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
               [driverLongitude]="liveLon()"
               [headingDegrees]="liveHeadingDeg()"
               [route]="activeRoute()"
+              [targetGeofenceRadiusMeters]="20"
             />
+            @if (pipelineStatusLabel(); as ppl) {
+              <div class="pipeline-foot">
+                <code>{{ ppl }}</code>
+              </div>
+            }
           </section>
 
           <div class="side-stack">
-            <!-- GPS & Offline Buffering -->
-            <section class="cat-card panel">
-              <div class="panel-title">
-                <h3>Live GPS Telemetry &amp; Offline Queue</h3>
-                <span class="status-pill" [class.ok]="gpsWatchStatus() === 'ACTIVE'">
-                  {{ gpsWatchStatus() }}
-                </span>
-              </div>
-
-              <div class="telemetry-readout">
-                <div><span>Tracker Mode:</span> <code>{{ hasInCampusRealGps ? 'Hardware / Browser GPS' : 'Auto-Simulated Route GPS' }}</code></div>
-                <div><span>Position:</span> <code>{{ coordsLabel() }}</code></div>
-                <div><span>Speed / Heading:</span> <code>{{ speedHeadingLabel() }}</code></div>
-                <div><span>Accuracy:</span> <code>{{ liveAccuracy() != null ? (liveAccuracy() | number:'1.0-1') + ' m' : '-' }}</code></div>
-                @if (pipelineStatusLabel(); as ppl) {
-                  <div><span>HMM Pipeline:</span> <code>{{ ppl }}</code></div>
-                }
-              </div>
-
-              @if (offlineQueue.bufferedCount() > 0) {
-                <div class="gps-actions">
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    [disabled]="!store.browserOnline() || offlineQueue.syncing()"
-                    (click)="flushOfflineQueue()"
-                  >
-                    <app-driver-icon name="refresh" [size]="16" />
-                    <span>Sync Queued ({{ offlineQueue.bufferedCount() }})</span>
-                  </button>
-                </div>
-              }
-
-              @if (offlineQueue.lastSyncMessage()) {
-                <p class="muted">{{ offlineQueue.lastSyncMessage() }}</p>
-              }
-            </section>
-
             <!-- Pickup OTP & Drop Delivery Execution -->
             <section class="cat-card panel">
               <div class="panel-title">
@@ -217,17 +146,6 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                 </div>
               }
 
-              @if (b.status === 'ACCEPTED') {
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  [disabled]="actionBusy() || !store.browserOnline()"
-                  (click)="startPickupRoute()"
-                >
-                  {{ actionBusy() ? 'Updating Status...' : 'Start Route to Pickup' }}
-                </button>
-              }
-
               @if (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP') {
                 <button
                   type="button"
@@ -235,7 +153,7 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                   [disabled]="actionBusy() || !store.browserOnline()"
                   (click)="markArrivedAtPickup()"
                 >
-                  {{ actionBusy() ? 'Validating Geofence...' : 'Arrived at Pickup (Trigger OTP)' }}
+                  {{ actionBusy() ? 'Validating 20m Geofence...' : 'Arrived at Pickup (Trigger OTP)' }}
                 </button>
               }
 
@@ -288,7 +206,7 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                     [disabled]="otpInput().length !== 6 || otpLocked() || actionBusy() || !store.browserOnline()"
                     (click)="submitOtpVerification()"
                   >
-                    {{ actionBusy() ? 'Verifying OTP...' : 'Verify Pickup OTP & Activate Drop Route' }}
+                    {{ actionBusy() ? 'Verifying OTP...' : 'Verify Pickup OTP' }}
                   </button>
                 </div>
               }
@@ -296,30 +214,15 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
               @if (b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION') {
                 <div class="phase-actions">
                   <p class="muted">
-                    Pickup verified. Navigate along <strong>{{ activeRoute()?.legType || 'LEG_TO_DESTINATION' }}</strong> to drop zone.
+                    Pickup verified. Shortest route from Pickup to Drop Location active (20m delivery geofence).
                   </p>
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    [disabled]="actionBusy() || !store.browserOnline()"
-                    (click)="markArrivedAtDestination()"
-                  >
-                    Arrived at Drop Location
-                  </button>
-                  <input
-                    type="text"
-                    class="issue-input"
-                    placeholder="Optional unload / handover note..."
-                    [ngModel]="completionNotes()"
-                    (ngModelChange)="completionNotes.set($event)"
-                  />
                   <button
                     type="button"
                     class="btn btn-primary"
                     [disabled]="actionBusy() || !store.browserOnline()"
                     (click)="submitDeliveryCompletion()"
                   >
-                    {{ actionBusy() ? 'Submitting Delivery...' : 'Complete Delivery' }}
+                    {{ actionBusy() ? 'Validating 20m Geofence...' : 'Complete Delivery' }}
                   </button>
                 </div>
               }
@@ -332,20 +235,13 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                       <span>Delivery submitted. Waiting for employee confirmation on User Portal.</span>
                     </div>
                   } @else {
-                    <input
-                      type="text"
-                      class="issue-input"
-                      placeholder="Optional unload / handover note..."
-                      [ngModel]="completionNotes()"
-                      (ngModelChange)="completionNotes.set($event)"
-                    />
                     <button
                       type="button"
                       class="btn btn-primary"
                       [disabled]="actionBusy() || !store.browserOnline()"
                       (click)="submitDeliveryCompletion()"
                     >
-                      {{ actionBusy() ? 'Completing...' : 'Confirm & Complete Delivery' }}
+                      {{ actionBusy() ? 'Completing...' : 'Complete Delivery' }}
                     </button>
                   }
                 </div>
@@ -361,39 +257,6 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                 </div>
               }
             </section>
-
-            <!-- Road Block / Delay Report -->
-            <section class="cat-card panel">
-              <h3>Report Route Block or Delay</h3>
-              <div class="reason-pills" role="radiogroup" aria-label="Issue category">
-                @for (cat of issueCategories; track cat) {
-                  <button
-                    type="button"
-                    role="radio"
-                    [attr.aria-checked]="selectedIssueCategory() === cat"
-                    class="reason-pill"
-                    [class.active]="selectedIssueCategory() === cat"
-                    (click)="selectedIssueCategory.set(cat)"
-                  >
-                    {{ cat }}
-                  </button>
-                }
-              </div>
-              <textarea
-                rows="3"
-                class="issue-input"
-                placeholder="Describe aisle blockage, safety gate hold, or equipment issue..."
-                [(ngModel)]="issueDescription"
-              ></textarea>
-              <button
-                type="button"
-                class="btn btn-danger"
-                [disabled]="reportingIssue() || !issueDescription.trim()"
-                (click)="submitIssueReport()"
-              >
-                {{ reportingIssue() ? 'Submitting...' : 'Submit Issue Report' }}
-              </button>
-            </section>
           </div>
         </div>
         }
@@ -406,7 +269,6 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
     .top-pills, .header-badges { display: flex; flex-wrap: wrap; gap: 8px; }
     .panel { padding: 16px; display: grid; gap: 12px; }
     .panel h3 { margin: 0; font-size: 16px; }
-    .btn-sm { min-height: 36px; padding: 0 12px; font-size: 12px; }
     .alert-banner { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); border: 1px solid var(--border-hairline); font-size: 14px; }
     .alert-banner.danger { background: var(--status-danger-bg); border-color: #f3c1bd; color: var(--status-danger); }
     .alert-banner.warn { background: var(--status-warn-bg); border-color: #f4d39d; color: var(--status-warn); }
@@ -416,30 +278,22 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
     .ref-code { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--status-info); }
     .route-stops { display: grid; gap: 10px; grid-template-columns: 1fr; }
     .stop-card { padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-hairline); background: var(--bg-canvas); display: grid; gap: 4px; font-size: 13px; }
+    .stop-card.pickup { border-left: 4px solid #137333; }
+    .stop-card.drop { border-left: 4px solid #c5221f; }
     .stop-card code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary); }
     .stop-label { font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--ink-muted); }
     .trip-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
-    @media (min-width: 900px) {
+    @media (min-width: 640px) {
       .route-stops { grid-template-columns: repeat(2, 1fr); }
-      .trip-grid { grid-template-columns: 1.2fr 1fr; align-items: start; }
     }
-    @media (min-width: 1200px) {
-      .route-stops { grid-template-columns: repeat(4, 1fr); }
+    @media (min-width: 900px) {
+      .trip-grid { grid-template-columns: 1.3fr 1fr; align-items: start; }
     }
     .side-stack { display: grid; gap: 16px; }
     .panel-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .telemetry-readout { display: grid; gap: 4px; font-size: 12px; color: var(--ink-secondary); padding: 8px 10px; border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); background: var(--bg-canvas); }
-    .gps-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .manual-gps { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-hairline); background: var(--bg-canvas); }
-    .field-label { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--ink-secondary); }
-    .coord-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .coord-inputs label { display: grid; gap: 4px; font-size: 12px; }
-    .coord-inputs input { width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); font-family: var(--font-mono); }
+    .geofence-chip { padding: 3px 9px; border-radius: 999px; background: #e6f4ea; color: #137333; border: 1px solid #b7dfbf; font-size: 11px; font-weight: 700; font-family: var(--font-mono); }
+    .pipeline-foot { font-size: 11px; color: var(--ink-muted); font-family: var(--font-mono); }
     .muted { margin: 0; font-size: 13px; color: var(--ink-muted); }
-    .reason-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-    .reason-pill { padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); font-size: 12px; font-weight: 600; cursor: pointer; }
-    .reason-pill.active { background: var(--bg-header); color: var(--accent-primary); border-color: var(--bg-header); }
-    .issue-input { width: 100%; padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); resize: vertical; }
     .otp-entry-box, .phase-actions { display: grid; gap: 10px; }
     .otp-status-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
     .otp-input { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-canvas); font-family: var(--font-mono); font-size: 24px; font-weight: 800; letter-spacing: 0.25em; text-align: center; }
@@ -677,9 +531,13 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
                 clientTimestampUtc: new Date().toISOString()
               });
             }
-            if (!snap.activeRoute?.isAvailable
-                && (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP' || b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION')) {
-              this.recalculateActiveRoute();
+            const needsDestRoute =
+              (b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION')
+              && this.activeRoute()?.legType !== 'LEG_TO_DESTINATION';
+            if ((!this.activeRoute()?.isAvailable && !snap.activeRoute?.isAvailable) || needsDestRoute) {
+              if (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP' || b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION') {
+                this.recalculateActiveRoute();
+              }
             }
           },
           error: () => undefined
@@ -713,9 +571,6 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
           const distFromCampus = this.haversineMeters(lat, lon, refLat, refLon);
           if (distFromCampus > 5000) {
             this.gpsWatchStatus.set('ACTIVE');
-            this.noticeBanner.set(
-              `Browser GPS (${lat.toFixed(4)}, ${lon.toFixed(4)}) is ${(distFromCampus / 1000).toFixed(1)} km outside factory campus; keeping factory yard position active.`
-            );
             return;
           }
         }

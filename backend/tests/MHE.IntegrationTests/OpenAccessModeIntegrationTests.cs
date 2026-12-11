@@ -252,6 +252,17 @@ public sealed class OpenAccessModeIntegrationTests
         {
             var db = scope.ServiceProvider.GetRequiredService<MheDbContext>();
             await MheCatalogSeeder.SeedAsync(db);
+            var plantCodes = new[] { "PT", "RI", "CI", "SFO", "OTHERS" };
+            var configs = await db.FactoryDispatchConfigs
+                .Include(c => c.Factory)
+                .Where(c => plantCodes.Contains(c.Factory.Code))
+                .ToListAsync();
+            Assert.Equal(5, configs.Count);
+            Assert.All(configs, cfg =>
+            {
+                Assert.Equal(20.0, cfg.PickupGeofenceRadiusMeters);
+                Assert.Equal(20.0, cfg.DeliveryGeofenceRadiusMeters);
+            });
         }
 
         using var client = api.CreateClient();
@@ -396,7 +407,25 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.True(accepted.RouteToPickup.Polyline.Count >= 2);
         Assert.Equal("LEG_TO_PICKUP", accepted.RouteToPickup.LegType);
 
-        // 6. Driver sends GPS sample and marks arrival at Pickup -> backend generates OTP
+        // 6a. Driver 30m outside 20m Pickup Geofence is rejected
+        using var farPickupReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/arrive-pickup");
+        farPickupReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        farPickupReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+        farPickupReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+        farPickupReq.Content = JsonContent.Create(new
+        {
+            latitude = pickup.Latitude + 0.00027,
+            longitude = pickup.Longitude,
+            accuracyMeters = 5.0,
+            clientTimestampUtc = DateTimeOffset.UtcNow,
+            mheAssetId = assetWk15661.Id
+        });
+        var farPickupResp = await client.SendAsync(farPickupReq);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, farPickupResp.StatusCode);
+        var farPickupBody = await farPickupResp.Content.ReadAsStringAsync();
+        Assert.Contains("OUTSIDE_PICKUP_GEOFENCE", farPickupBody);
+
+        // 6b. Driver sends GPS sample inside 20m Pickup Geofence -> backend generates OTP
         using var arrivePickupReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/arrive-pickup");
         arrivePickupReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
         arrivePickupReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
@@ -442,7 +471,25 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.Equal("LEG_TO_DESTINATION", verified.DestinationRoute.LegType);
         Assert.True(verified.DestinationRoute.Polyline.Count >= 2);
 
-        // 9. Driver arrives at Drop & completes delivery -> booking COMPLETED & WK15661 released
+        // 9a. Driver 30m outside 20m Drop Geofence is rejected
+        using var farDeliverReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/deliver");
+        farDeliverReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+        farDeliverReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+        farDeliverReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+        farDeliverReq.Content = JsonContent.Create(new
+        {
+            latitude = drop.Latitude + 0.00027,
+            longitude = drop.Longitude,
+            accuracyMeters = 5.0,
+            clientTimestampUtc = DateTimeOffset.UtcNow,
+            mheAssetId = assetWk15661.Id
+        });
+        var farDeliverResp = await client.SendAsync(farDeliverReq);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, farDeliverResp.StatusCode);
+        var farDeliverBody = await farDeliverResp.Content.ReadAsStringAsync();
+        Assert.Contains("OUTSIDE_DELIVERY_GEOFENCE", farDeliverBody);
+
+        // 9b. Driver arrives inside 20m Drop Geofence & completes delivery -> booking COMPLETED & WK15661 released
         using var deliverReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/deliver");
         deliverReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
         deliverReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());

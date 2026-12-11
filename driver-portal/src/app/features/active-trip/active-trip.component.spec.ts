@@ -202,6 +202,17 @@ describe('ActiveTripComponent (Phase 5)', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent || '';
     expect(text).toContain('Buffered Points: 3');
     expect(text).toContain('A* Route Active');
+    expect(text).toContain('Pickup Location');
+    expect(text).toContain('Drop Location');
+    expect(text).toContain('Shortest Route to Pickup');
+    expect(text).toContain('20m Geofence');
+    expect(text).toContain('Arrived at Pickup (Trigger OTP)');
+    expect(text).not.toContain('Start Route to Pickup');
+    expect(text).not.toContain('Report Route Block or Delay');
+    expect(text).not.toContain('Live GPS Telemetry');
+    expect(text).not.toContain('Recalculate Route');
+    expect(text).not.toContain('Allocated MHE Asset');
+    expect(text).not.toContain('Navigation & ETA');
   });
 
   it('handles GPS permission denial explicitly without fabricating coordinates and shows no-route state cleanly', () => {
@@ -328,7 +339,10 @@ describe('ActiveTripComponent (Phase 5)', () => {
     });
     fixture.detectChanges();
     const text = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(text).toContain('Shortest Route: Pickup to Drop Location');
+    expect(text).toContain('Complete Delivery');
     expect(text).toContain('KALMAN_HMM_VITERBI');
+    expect(text).not.toContain('Arrived at Drop Location');
     expect(text).not.toContain('Send Sample Point');
     expect(text).not.toContain('Manual Yard GPS Sample');
   });

@@ -159,19 +159,37 @@ public static class MheCatalogSeeder
                     ExpansionIntervalSeconds = 13,
                     MaxRadiusMeters = 2000,
                     DriverHeartbeatTtlSeconds = 86400,
-                    PickupGeofenceRadiusMeters = 50.0,
-                    DeliveryGeofenceRadiusMeters = 50.0,
+                    PickupGeofenceRadiusMeters = 20.0,
+                    DeliveryGeofenceRadiusMeters = 20.0,
                     ArrivalMaxGpsAccuracyMeters = 100.0,
                     ArrivalMaxGpsAgeSeconds = 120.0,
                     UpdatedAt = utcNow
                 });
                 await db.SaveChangesAsync(ct);
             }
-            else if (factory.DispatchConfig.DriverHeartbeatTtlSeconds < 86400)
+            else
             {
-                factory.DispatchConfig.DriverHeartbeatTtlSeconds = 86400;
-                factory.DispatchConfig.UpdatedAt = utcNow;
-                await db.SaveChangesAsync(ct);
+                var cfgDirty = false;
+                if (factory.DispatchConfig.DriverHeartbeatTtlSeconds < 86400)
+                {
+                    factory.DispatchConfig.DriverHeartbeatTtlSeconds = 86400;
+                    cfgDirty = true;
+                }
+                if (Math.Abs(factory.DispatchConfig.PickupGeofenceRadiusMeters - 20.0) > 0.01)
+                {
+                    factory.DispatchConfig.PickupGeofenceRadiusMeters = 20.0;
+                    cfgDirty = true;
+                }
+                if (Math.Abs(factory.DispatchConfig.DeliveryGeofenceRadiusMeters - 20.0) > 0.01)
+                {
+                    factory.DispatchConfig.DeliveryGeofenceRadiusMeters = 20.0;
+                    cfgDirty = true;
+                }
+                if (cfgDirty)
+                {
+                    factory.DispatchConfig.UpdatedAt = utcNow;
+                    await db.SaveChangesAsync(ct);
+                }
             }
 
             var factoryLocations = await EnsureLocationsAndRoadGraphAsync(db, factory, ct);
