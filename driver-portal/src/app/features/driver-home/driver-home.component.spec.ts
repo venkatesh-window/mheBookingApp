@@ -156,7 +156,9 @@ describe('DriverHomeComponent', () => {
     expect(text).toContain('Test Operator One');
     expect(text).toContain('Incoming Booking Requests');
     expect(text).toContain('Recent Assignments');
-    expect(text).toContain('Report Yard / App Feedback');
+    expect(text).not.toContain('Report Yard / App Feedback');
+    expect(text).not.toContain('Auto-simulated yard GPS active');
+    expect(text).not.toContain('ON_BREAK');
     expect(text).not.toContain('Send GPS Ping');
     expect(text).not.toContain('Allow Browser GPS');
   });

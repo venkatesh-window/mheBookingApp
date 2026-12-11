@@ -99,28 +99,6 @@ const REJECT_REASONS = [
                   </span>
                 </div>
               }
-
-              <div class="duty-row" role="radiogroup" aria-label="Duty status">
-                @for (st of compactAvailabilityOptions; track st) {
-                  <button
-                    type="button"
-                    role="radio"
-                    [attr.aria-checked]="p.availabilityStatus === st"
-                    class="duty-pill"
-                    [class.active]="p.availabilityStatus === st"
-                    [disabled]="updatingStatus() || p.availabilityStatus === 'ON_TRIP'"
-                    (click)="changeAvailability(st)">
-                    {{ st }}
-                  </button>
-                }
-              </div>
-
-              <div class="tracker-note">
-                Location Tracker: Auto-simulated yard GPS active
-                @if (p.currentLatitude != null && p.currentLongitude != null) {
-                  (<code>{{ p.currentLatitude | number:'1.4-4' }}, {{ p.currentLongitude | number:'1.4-4' }}</code>)
-                }
-              </div>
             </section>
 
             <!-- Incoming Booking Requests -->
@@ -267,37 +245,6 @@ const REJECT_REASONS = [
             }
           </section>
         }
-
-        <!-- Pilot Operations -->
-        <section class="cat-card panel" aria-label="Pilot field feedback">
-          <div class="panel-header">
-            <div>
-              <span class="eyebrow">Pilot Operations</span>
-              <h2>Report Yard / App Feedback</h2>
-            </div>
-            <button type="button" class="btn btn-secondary btn-compact" (click)="showPilotFeedback.set(!showPilotFeedback())">
-              {{ showPilotFeedback() ? 'Collapse' : 'Log Feedback' }}
-            </button>
-          </div>
-          @if (showPilotFeedback()) {
-            <div class="pilot-fb-grid">
-              <div class="reason-pills">
-                @for (cat of feedbackCategories; track cat) {
-                  <button type="button" class="reason-pill" [class.active]="pilotCategory === cat" (click)="pilotCategory = cat">{{ cat }}</button>
-                }
-              </div>
-              <div class="reason-pills">
-                @for (sev of ['INFO', 'WARNING', 'CRITICAL']; track sev) {
-                  <button type="button" class="reason-pill" [class.active]="pilotSeverity === sev" (click)="pilotSeverity = $any(sev)">{{ sev }}</button>
-                }
-              </div>
-              <input class="text-input" placeholder="Booking Ref (optional)" [(ngModel)]="pilotBookingRef" />
-              <input class="text-input" placeholder="Short issue summary" [(ngModel)]="pilotTitle" />
-              <textarea rows="2" class="text-input" placeholder="Details (GPS drift, signage, tablet UX, aisle closure...)" [(ngModel)]="pilotDescription"></textarea>
-              <button type="button" class="btn btn-primary" (click)="submitPilotFeedback()">Submit Driver Feedback</button>
-            </div>
-          }
-        </section>
       }
     </div>
   `,
