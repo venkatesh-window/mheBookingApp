@@ -230,6 +230,29 @@ public static class MheCatalogSeeder
                 utcNow,
                 ct);
         }
+
+        await NormalizeLegacyLocationLabelsAsync(db, ct);
+    }
+
+    private static async Task NormalizeLegacyLocationLabelsAsync(MheDbContext db, CancellationToken ct)
+    {
+        var dirty = false;
+
+        var legacyBookingLocs = await db.BookingLocations
+            .IgnoreQueryFilters()
+            .Where(l => l.Label.ToLower() == "pain shop")
+            .ToListAsync(ct);
+
+        foreach (var bl in legacyBookingLocs)
+        {
+            bl.Label = "Paint Shop";
+            dirty = true;
+        }
+
+        if (dirty)
+        {
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private static async Task DeactivateDummyFactoriesAndAssetsAsync(
