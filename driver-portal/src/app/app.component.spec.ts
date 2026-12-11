@@ -30,17 +30,17 @@ describe('Driver Portal AppComponent', () => {
     bootReq.flush({
       authRequired: false,
       factories: [
-        { id: 'f1', code: '1', name: 'Factory 1', centerLatitude: 40.69, centerLongitude: -89.58 },
-        { id: 'f2', code: '2', name: 'Factory 2', centerLatitude: 40.71, centerLongitude: -89.58 }
+        { id: 'f-pt', code: 'PT', name: 'PT', centerLatitude: 40.69, centerLongitude: -89.58 },
+        { id: 'f-ri', code: 'RI', name: 'RI', centerLatitude: 40.69, centerLongitude: -89.58 }
       ],
       drivers: [],
       mheTypes: [
-        { id: 't1-fl', factoryId: 'f1', code: 'FORKLIFT', name: 'Forklift', iconKey: 'forklift' },
-        { id: 't2-op', factoryId: 'f2', code: 'ORDER_PICKER', name: 'Order Picker', iconKey: 'reach-truck' }
+        { id: 't-pt-bopt', factoryId: 'f-pt', code: 'BOPT', name: 'BOPT', iconKey: 'pallet-truck' },
+        { id: 't-ri-hr', factoryId: 'f-ri', code: 'HIGH_REACH', name: 'High Reach', iconKey: 'reach-truck' }
       ],
       mheAssets: [
-        { id: 'a1', factoryId: 'f1', mheTypeId: 't1-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', assetNumber: '12345', operationalStatus: 'OPERATIONAL', availabilityStatus: 'AVAILABLE' },
-        { id: 'a2', factoryId: 'f2', mheTypeId: 't2-op', mheTypeCode: 'ORDER_PICKER', mheTypeName: 'Order Picker', assetNumber: '12357', operationalStatus: 'OPERATIONAL', availabilityStatus: 'AVAILABLE' }
+        { id: 'a-8784', factoryId: 'f-pt', mheTypeId: 't-pt-bopt', mheTypeCode: 'BOPT', mheTypeName: 'BOPT', assetNumber: '8784', operationalStatus: 'OPERATIONAL', availabilityStatus: 'AVAILABLE' },
+        { id: 'a-wk15682', factoryId: 'f-ri', mheTypeId: 't-ri-hr', mheTypeCode: 'HIGH_REACH', mheTypeName: 'High Reach', assetNumber: 'WK15682', operationalStatus: 'OPERATIONAL', availabilityStatus: 'AVAILABLE' }
       ]
     });
     fixture.detectChanges();
@@ -49,17 +49,17 @@ describe('Driver Portal AppComponent', () => {
     expect(el.querySelector('input[type="password"]')).toBeNull();
     expect(el.textContent).not.toContain('Driver Device Context Required');
     expect(el.textContent).toContain('Select Factory & Equipment');
-    expect(el.textContent).toContain('#12345');
-    expect(el.textContent).not.toContain('#12357');
+    expect(el.textContent).toContain('#8784');
+    expect(el.textContent).not.toContain('#WK15682');
 
-    // Switch to Factory 2 and verify MHE #12357 appears instead of #12345
-    fixture.componentInstance.chooseFactory('f2');
+    // Switch to RI and verify WK15682 appears instead of #8784
+    fixture.componentInstance.chooseFactory('f-ri');
     fixture.detectChanges();
-    expect(el.textContent).toContain('#12357');
-    expect(el.textContent).not.toContain('#12345');
+    expect(el.textContent).toContain('#WK15682');
+    expect(el.textContent).not.toContain('#8784');
 
-    // Select MHE #12357 and click Proceed / Next ->
-    const assetBtn = Array.from(el.querySelectorAll('.asset-card')).find((b) => b.textContent?.includes('#12357')) as HTMLButtonElement;
+    // Select WK15682 and click Proceed / Next ->
+    const assetBtn = Array.from(el.querySelectorAll('.asset-card')).find((b) => b.textContent?.includes('#WK15682')) as HTMLButtonElement;
     assetBtn.click();
     fixture.detectChanges();
 
@@ -68,27 +68,27 @@ describe('Driver Portal AppComponent', () => {
     proceedBtn.click();
 
     const checkInReq = httpMock.expectOne((r) => r.url.endsWith('/open/driver-checkin'));
-    expect(checkInReq.request.body.factoryId).toBe('f2');
-    expect(checkInReq.request.body.mheAssetId).toBe('a2');
+    expect(checkInReq.request.body.factoryId).toBe('f-ri');
+    expect(checkInReq.request.body.mheAssetId).toBe('a-wk15682');
     checkInReq.flush({
-      factoryId: 'f2',
-      factoryCode: '2',
-      factoryName: 'Factory 2',
-      driverId: 'drv-12357',
-      driverCode: 'OP-12357',
-      displayName: 'Operator 12357',
-      mheAssetId: 'a2',
-      mheNumber: '12357',
-      mheTypeId: 't2-op',
-      mheTypeCode: 'ORDER_PICKER',
-      mheTypeName: 'Order Picker'
+      factoryId: 'f-ri',
+      factoryCode: 'RI',
+      factoryName: 'RI',
+      driverId: 'drv-wk15682',
+      driverCode: 'OP-WK15682',
+      displayName: 'Dakshinamoorthi Dharuman',
+      mheAssetId: 'a-wk15682',
+      mheNumber: 'WK15682',
+      mheTypeId: 't-ri-hr',
+      mheTypeCode: 'HIGH_REACH',
+      mheTypeName: 'High Reach'
     });
     fixture.detectChanges();
 
     const store = TestBed.inject(DriverContextStore);
     expect(store.hasActiveShiftSelection()).toBeTrue();
-    expect(store.checkedInEquipment()?.mheNumber).toBe('12357');
-    expect(el.textContent).toContain('MHE #12357');
+    expect(store.checkedInEquipment()?.mheNumber).toBe('WK15682');
+    expect(el.textContent).toContain('MHE #WK15682');
   });
 
   it('should support re-enabling device context gate when authRequired is enabled', () => {

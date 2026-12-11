@@ -114,11 +114,16 @@ public sealed class OpenAccessModeIntegrationTests
             // Verify idempotent re-run
             await MheCatalogSeeder.SeedAsync(db);
 
-            var fCodes = await db.Factories.IgnoreQueryFilters().Select(f => f.Code).ToListAsync();
-            Assert.Contains("1", fCodes);
-            Assert.Contains("2", fCodes);
-            Assert.Contains("3", fCodes);
-            Assert.Contains("4", fCodes);
+            var fCodes = await db.Factories.IgnoreQueryFilters().Where(f => f.IsActive).Select(f => f.Code).ToListAsync();
+            Assert.Contains("PT", fCodes);
+            Assert.Contains("RI", fCodes);
+            Assert.Contains("CI", fCodes);
+            Assert.Contains("SFO", fCodes);
+            Assert.Contains("OTHERS", fCodes);
+            Assert.DoesNotContain("1", fCodes);
+            Assert.DoesNotContain("2", fCodes);
+            Assert.DoesNotContain("3", fCodes);
+            Assert.DoesNotContain("4", fCodes);
         }
 
         using var client = api.CreateClient();
@@ -127,54 +132,69 @@ public sealed class OpenAccessModeIntegrationTests
         var boot = await bootResp.Content.ReadFromJsonAsync<OpenBootstrapDto>(JsonOpts);
         Assert.NotNull(boot);
 
-        var fac1 = boot!.Factories.First(f => f.Code == "1");
-        var fac2 = boot.Factories.First(f => f.Code == "2");
-        var asset12345 = boot.MheAssets.First(a => a.AssetNumber == "12345");
-        var asset12355 = boot.MheAssets.First(a => a.AssetNumber == "12355");
-        var asset12384 = boot.MheAssets.First(a => a.AssetNumber == "12384");
-        var asset12385 = boot.MheAssets.First(a => a.AssetNumber == "12385");
+        var facPt = boot!.Factories.First(f => f.Code == "PT");
+        var facRi = boot.Factories.First(f => f.Code == "RI");
+        var facCi = boot.Factories.First(f => f.Code == "CI");
+        var facSfo = boot.Factories.First(f => f.Code == "SFO");
+        var facOthers = boot.Factories.First(f => f.Code == "OTHERS");
 
-        Assert.Equal(fac1.Id, asset12345.FactoryId);
-        Assert.Equal("Forklift", asset12345.MheTypeName);
-        Assert.Equal(fac2.Id, asset12355.FactoryId);
-        Assert.Equal("4", boot.Factories.First(f => f.Id == asset12384.FactoryId).Code);
-        Assert.Equal("Stacker", asset12384.MheTypeName);
-        Assert.Equal("Others", asset12385.MheTypeName);
+        var plantFactoryIds = new HashSet<Guid> { facPt.Id, facRi.Id, facCi.Id, facSfo.Id, facOthers.Id };
+        var plantAssets = boot.MheAssets.Where(a => plantFactoryIds.Contains(a.FactoryId)).ToList();
+        Assert.Equal(114, plantAssets.Count);
+        Assert.DoesNotContain(boot.MheAssets, a => a.AssetNumber == "12345");
 
-        var f1TypeNames = boot.MheTypes.Where(t => t.FactoryId == fac1.Id).Select(t => t.Name).ToList();
-        Assert.Equal(["Forklift", "High reach", "Others", "Stacker", "Tow-truck", "Tugger"], f1TypeNames.OrderBy(n => n).ToList());
+        var asset8784 = boot.MheAssets.First(a => a.AssetNumber == "8784");
+        var asset40418 = boot.MheAssets.First(a => a.AssetNumber == "40418");
+        var asset20316 = boot.MheAssets.First(a => a.AssetNumber == "WK00020316");
+        var asset25835 = boot.MheAssets.First(a => a.AssetNumber == "25835");
+        var asset15664 = boot.MheAssets.First(a => a.AssetNumber == "WK00015664");
 
-        // Cross-factory MHE check-in must be rejected (MHE 12355 belongs to Factory 2, not Factory 1)
+        Assert.Equal(facPt.Id, asset8784.FactoryId);
+        Assert.Equal("BOPT", asset8784.MheTypeName);
+        Assert.Equal(facRi.Id, asset40418.FactoryId);
+        Assert.Equal("BOPT", asset40418.MheTypeName);
+        Assert.Equal(facCi.Id, asset20316.FactoryId);
+        Assert.Equal("Others", asset20316.MheTypeName);
+        Assert.Equal(facSfo.Id, asset25835.FactoryId);
+        Assert.Equal("Forklift", asset25835.MheTypeName);
+        Assert.Equal(facOthers.Id, asset15664.FactoryId);
+        Assert.Equal("Forklift", asset15664.MheTypeName);
+
+        var ptTypeNames = boot.MheTypes.Where(t => t.FactoryId == facPt.Id).Select(t => t.Name).ToList();
+        Assert.Equal(["BOPT", "Forklift", "Others", "Tow Truck"], ptTypeNames.OrderBy(n => n).ToList());
+
+        // Cross-factory MHE check-in must be rejected (40418 belongs to RI, not PT)
         var crossCheckIn = await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
         {
-            factoryId = fac1.Id,
-            mheAssetId = asset12355.Id
+            factoryId = facPt.Id,
+            mheAssetId = asset40418.Id
         });
         Assert.Equal(HttpStatusCode.NotFound, crossCheckIn.StatusCode);
 
-        // Valid Factory 1 + MHE 12345 check-in binds driver OP-12345 & puts MHE #12345 on profile
+        // Valid PT + 8784 check-in binds real operator OP-8784 (Aravinthasamy Ganesan)
         var validCheckIn = await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
         {
-            factoryId = fac1.Id,
-            mheAssetId = asset12345.Id,
-            mheTypeId = asset12345.MheTypeId
+            factoryId = facPt.Id,
+            mheAssetId = asset8784.Id,
+            mheTypeId = asset8784.MheTypeId
         });
         Assert.Equal(HttpStatusCode.OK, validCheckIn.StatusCode);
         var checkedIn = await validCheckIn.Content.ReadFromJsonAsync<OpenDriverCheckInResponseDto>(JsonOpts);
-        Assert.Equal("12345", checkedIn!.MheNumber);
-        Assert.Equal("Forklift", checkedIn.MheTypeName);
+        Assert.Equal("8784", checkedIn!.MheNumber);
+        Assert.Equal("BOPT", checkedIn.MheTypeName);
+        Assert.Equal("Aravinthasamy Ganesan", checkedIn.DisplayName);
 
         using var drvProfileReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/driver/profile");
         drvProfileReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-        drvProfileReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        drvProfileReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         drvProfileReq.Headers.Add("X-Driver-Id", checkedIn.DriverId.ToString());
         var profileResp = await client.SendAsync(drvProfileReq);
         Assert.Equal(HttpStatusCode.OK, profileResp.StatusCode);
         var profile = await profileResp.Content.ReadFromJsonAsync<DriverProfileDto>(JsonOpts);
         Assert.Equal("AVAILABLE", profile!.AvailabilityStatus);
-        Assert.Equal("12345", profile.AssignedMheAsset?.AssetNumber);
+        Assert.Equal("8784", profile.AssignedMheAsset?.AssetNumber);
 
-        // Simulate stale off-campus GPS (e.g. developer browser geolocation far outside Peoria factory)
+        // Simulate stale off-campus GPS (far outside factory yard)
         using (var scope = api.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MheDbContext>();
@@ -185,18 +205,18 @@ public sealed class OpenAccessModeIntegrationTests
             await db.SaveChangesAsync();
         }
 
-        // Re-checking in should snap off-campus coords back to Factory 1 center and refresh timestamp
+        // Re-checking in snaps off-campus coords back to PT yard center and refreshes timestamp
         var reCheckIn = await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
         {
-            factoryId = fac1.Id,
-            mheAssetId = asset12345.Id,
-            mheTypeId = asset12345.MheTypeId
+            factoryId = facPt.Id,
+            mheAssetId = asset8784.Id,
+            mheTypeId = asset8784.MheTypeId
         });
         Assert.Equal(HttpStatusCode.OK, reCheckIn.StatusCode);
 
         using var refreshedProfileReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/driver/profile");
         refreshedProfileReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-        refreshedProfileReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        refreshedProfileReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         refreshedProfileReq.Headers.Add("X-Driver-Id", checkedIn.DriverId.ToString());
         var refreshedResp = await client.SendAsync(refreshedProfileReq);
         Assert.Equal(HttpStatusCode.OK, refreshedResp.StatusCode);
@@ -225,22 +245,22 @@ public sealed class OpenAccessModeIntegrationTests
 
         using var client = api.CreateClient();
         var boot = await (await client.GetAsync("/api/v1/open/bootstrap")).Content.ReadFromJsonAsync<OpenBootstrapDto>(JsonOpts);
-        var fac1 = boot!.Factories.First(f => f.Code == "1");
-        var asset12345 = boot.MheAssets.First(a => a.FactoryId == fac1.Id && a.AssetNumber == "12345");
+        var facPt = boot!.Factories.First(f => f.Code == "PT");
+        var assetWk15661 = boot.MheAssets.First(a => a.FactoryId == facPt.Id && a.AssetNumber == "WK15661");
 
-        // 1. Driver selects Factory 1 + MHE #12345 and checks in
+        // 1. Driver selects PT + Forklift WK15661 and checks in
         var checkIn = await (await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
         {
-            factoryId = fac1.Id,
-            mheAssetId = asset12345.Id,
-            mheTypeId = asset12345.MheTypeId
+            factoryId = facPt.Id,
+            mheAssetId = assetWk15661.Id,
+            mheTypeId = assetWk15661.MheTypeId
         })).Content.ReadFromJsonAsync<OpenDriverCheckInResponseDto>(JsonOpts);
         Assert.NotNull(checkIn);
 
-        // 2. User Portal loads Factory 1 26 places and 6 MHE categories
+        // 2. User Portal loads PT 26 campus places
         using var locsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
         locsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        locsReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        locsReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         var locs = await (await client.SendAsync(locsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
         Assert.Equal(26, locs!.Count);
         Assert.Equal("Pt ware house", locs[0].Name);
@@ -248,49 +268,48 @@ public sealed class OpenAccessModeIntegrationTests
         var pickup = locs.First(l => l.Name == "Bay 7");
         var drop = locs.First(l => l.Name == "Sfo dock");
 
-        // 2a. Verify Factory 2 exposes the exact same 26 places and coordinates (factory selects fleet vehicles only)
-        var fac2 = boot.Factories.First(f => f.Code == "2");
-        var asset12355 = boot.MheAssets.First(a => a.FactoryId == fac2.Id && a.AssetNumber == "12355");
-        using var f2LocsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
-        f2LocsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        f2LocsReq.Headers.Add("X-Factory-Id", fac2.Id.ToString());
-        var f2Locs = await (await client.SendAsync(f2LocsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
-        Assert.Equal(26, f2Locs!.Count);
-        var f2Pickup = f2Locs.First(l => l.Name == "Bay 7");
-        Assert.Equal(pickup.Latitude, f2Pickup.Latitude, 5);
-        Assert.Equal(pickup.Longitude, f2Pickup.Longitude, 5);
+        // 2a. Verify RI exposes the exact same 26 places and RI-scoped vehicles (40418 not in PT)
+        var facRi = boot.Factories.First(f => f.Code == "RI");
+        var assetRiBopt = boot.MheAssets.First(a => a.FactoryId == facRi.Id && a.AssetNumber == "40418");
+        using var riLocsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/locations");
+        riLocsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        riLocsReq.Headers.Add("X-Factory-Id", facRi.Id.ToString());
+        var riLocs = await (await client.SendAsync(riLocsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
+        Assert.Equal(26, riLocs!.Count);
+        var riPickup = riLocs.First(l => l.Name == "Bay 7");
+        Assert.Equal(pickup.Latitude, riPickup.Latitude, 5);
+        Assert.Equal(pickup.Longitude, riPickup.Longitude, 5);
 
-        var schedStartF2 = DateTimeOffset.UtcNow.AddHours(4);
-        using var f2AvailReq = new HttpRequestMessage(
+        var schedStartRi = DateTimeOffset.UtcNow.AddHours(4);
+        using var riAvailReq = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStartF2.ToString("O"))}&durationMinutes=30&mheTypeId={asset12355.MheTypeId}");
-        f2AvailReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        f2AvailReq.Headers.Add("X-Factory-Id", fac2.Id.ToString());
-        var f2Avail = await (await client.SendAsync(f2AvailReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
-        Assert.Contains(f2Avail!.AvailableVehicles, v => v.AssetNumber == "12355");
-        Assert.DoesNotContain(f2Avail.AvailableVehicles, v => v.AssetNumber == "12345");
+            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStartRi.ToString("O"))}&durationMinutes=30&mheTypeId={assetRiBopt.MheTypeId}");
+        riAvailReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        riAvailReq.Headers.Add("X-Factory-Id", facRi.Id.ToString());
+        var riAvail = await (await client.SendAsync(riAvailReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
+        Assert.Contains(riAvail!.AvailableVehicles, v => v.AssetNumber == "40418");
+        Assert.DoesNotContain(riAvail.AvailableVehicles, v => v.AssetNumber == "WK15661");
 
-        // 2b. Scheduled availability search finds both unbooked Forklifts for a future time window
+        // 2b. Scheduled availability search finds all 10 unbooked PT Forklifts
         var schedStart = DateTimeOffset.UtcNow.AddHours(3);
         using var availReq = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStart.ToString("O"))}&durationMinutes=30&mheTypeId={asset12345.MheTypeId}");
+            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStart.ToString("O"))}&durationMinutes=30&mheTypeId={assetWk15661.MheTypeId}");
         availReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        availReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        availReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         var availDto = await (await client.SendAsync(availReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
         Assert.NotNull(availDto);
         Assert.True(availDto!.CanSchedule);
-        Assert.Equal(2, availDto.NetAvailableVehicleCount);
-        Assert.Contains(availDto.AvailableVehicles, v => v.AssetNumber == "12345");
-        Assert.Contains(availDto.AvailableVehicles, v => v.AssetNumber == "12346");
+        Assert.Equal(10, availDto.NetAvailableVehicleCount);
+        Assert.Contains(availDto.AvailableVehicles, v => v.AssetNumber == "WK15661");
 
-        // Booking a scheduled slot reduces free capacity in that scheduled window from 2 -> 1 without occupying drivers right now
+        // Booking a scheduled slot reduces free capacity in that window from 10 -> 9
         using var schedBookReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bookings");
         schedBookReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        schedBookReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        schedBookReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         schedBookReq.Content = JsonContent.Create(new
         {
-            mheTypeId = asset12345.MheTypeId,
+            mheTypeId = assetWk15661.MheTypeId,
             bookingType = "SCHEDULED",
             scheduledStartAt = schedStart,
             estimatedDurationMinutes = 30,
@@ -305,19 +324,19 @@ public sealed class OpenAccessModeIntegrationTests
 
         using var availAfterSchedReq = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStart.ToString("O"))}&durationMinutes=30&mheTypeId={asset12345.MheTypeId}");
+            $"/api/v1/mhe/availability?scheduledStartAt={Uri.EscapeDataString(schedStart.ToString("O"))}&durationMinutes=30&mheTypeId={assetWk15661.MheTypeId}");
         availAfterSchedReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        availAfterSchedReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        availAfterSchedReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         var availAfterSched = await (await client.SendAsync(availAfterSchedReq)).Content.ReadFromJsonAsync<ScheduledAvailabilityResponseDto>(JsonOpts);
-        Assert.Equal(1, availAfterSched!.NetAvailableVehicleCount);
+        Assert.Equal(9, availAfterSched!.NetAvailableVehicleCount);
 
         // 3. User books Forklift immediately
         using var bookReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bookings");
         bookReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        bookReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        bookReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         bookReq.Content = JsonContent.Create(new
         {
-            mheTypeId = asset12345.MheTypeId,
+            mheTypeId = assetWk15661.MheTypeId,
             bookingType = "IMMEDIATE",
             estimatedDurationMinutes = 25,
             pickup = new { factoryLocationId = pickup.Id, label = pickup.Name, latitude = pickup.Latitude, longitude = pickup.Longitude },
@@ -328,23 +347,23 @@ public sealed class OpenAccessModeIntegrationTests
         var created = await createdResp.Content.ReadFromJsonAsync<BookingResponseDto>(JsonOpts);
         Assert.NotNull(created);
 
-        // 3b. User Portal live search map fetches checked-in available Factory 1 vehicles (#12345)
+        // 3b. User Portal live search map fetches checked-in available PT vehicles (WK15661)
         using var vehReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/bookings/{created!.BookingId}/available-vehicles");
         vehReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        vehReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        vehReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         var vehResp = await client.SendAsync(vehReq);
         Assert.Equal(HttpStatusCode.OK, vehResp.StatusCode);
         var nearbyVehicles = await vehResp.Content.ReadFromJsonAsync<List<SearchingAvailableVehicleDto>>(JsonOpts);
         Assert.NotNull(nearbyVehicles);
-        Assert.Contains(nearbyVehicles!, v => v.AssetNumber == "12345" && v.MheTypeName == "Forklift");
+        Assert.Contains(nearbyVehicles!, v => v.AssetNumber == "WK15661" && v.MheTypeName == "Forklift");
 
-        // 4. Wait up to 8s for DynamicDispatchWorker to push offer to OP-12345
+        // 4. Wait up to 8s for DynamicDispatchWorker to push offer to OP-WK15661
         List<IncomingBookingRequestDto> pending = [];
         for (var attempt = 0; attempt < 25; attempt++)
         {
             using var offerReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/driver/requests/pending");
             offerReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-            offerReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+            offerReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
             offerReq.Headers.Add("X-Driver-Id", checkIn!.DriverId.ToString());
             pending = await (await client.SendAsync(offerReq)).Content.ReadFromJsonAsync<List<IncomingBookingRequestDto>>(JsonOpts) ?? [];
             if (pending.Any(o => o.BookingId == created!.BookingId)) break;
@@ -352,15 +371,15 @@ public sealed class OpenAccessModeIntegrationTests
         }
         Assert.Contains(pending, o => o.BookingId == created!.BookingId);
 
-        // 5. Driver accepts booking -> backend allocates MHE #12345 & calculates A* pickup route
+        // 5. Driver accepts booking -> backend allocates WK15661 & calculates A* pickup route
         using var acceptReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created!.BookingId}/accept");
         acceptReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-        acceptReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        acceptReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         acceptReq.Headers.Add("X-Driver-Id", checkIn!.DriverId.ToString());
         var acceptResp = await client.SendAsync(acceptReq);
         Assert.Equal(HttpStatusCode.OK, acceptResp.StatusCode);
         var accepted = await acceptResp.Content.ReadFromJsonAsync<AcceptBookingResponseDto>(JsonOpts);
-        Assert.Equal("12345", accepted!.AllocatedMheAsset.AssetNumber);
+        Assert.Equal("WK15661", accepted!.AllocatedMheAsset.AssetNumber);
         Assert.NotNull(accepted.RouteToPickup);
         Assert.True(accepted.RouteToPickup!.IsAvailable);
         Assert.True(accepted.RouteToPickup.Polyline.Count >= 2);
@@ -369,7 +388,7 @@ public sealed class OpenAccessModeIntegrationTests
         // 6. Driver sends GPS sample and marks arrival at Pickup -> backend generates OTP
         using var arrivePickupReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/arrive-pickup");
         arrivePickupReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-        arrivePickupReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        arrivePickupReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         arrivePickupReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
         arrivePickupReq.Content = JsonContent.Create(new
         {
@@ -377,7 +396,7 @@ public sealed class OpenAccessModeIntegrationTests
             longitude = pickup.Longitude,
             accuracyMeters = 5.0,
             clientTimestampUtc = DateTimeOffset.UtcNow,
-            mheAssetId = asset12345.Id
+            mheAssetId = assetWk15661.Id
         });
         var arrPickupResp = await client.SendAsync(arrivePickupReq);
         Assert.Equal(HttpStatusCode.OK, arrPickupResp.StatusCode);
@@ -385,7 +404,7 @@ public sealed class OpenAccessModeIntegrationTests
         // 7. User Portal reads generated Pickup OTP
         using var otpReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/bookings/{created.BookingId}/pickup-otp");
         otpReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
-        otpReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        otpReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         var otpDto = await (await client.SendAsync(otpReq)).Content.ReadFromJsonAsync<UserPickupOtpResponseDto>(JsonOpts);
         Assert.True(otpDto!.OtpAvailable);
         Assert.Equal(6, otpDto.OtpCode!.Length);
@@ -393,7 +412,7 @@ public sealed class OpenAccessModeIntegrationTests
         // 8. Driver verifies OTP -> backend transitions status & calculates A* LEG_TO_DESTINATION route
         using var verifyOtpReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/verify-otp");
         verifyOtpReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-        verifyOtpReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        verifyOtpReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         verifyOtpReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
         verifyOtpReq.Content = JsonContent.Create(new
         {
@@ -412,10 +431,10 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.Equal("LEG_TO_DESTINATION", verified.DestinationRoute.LegType);
         Assert.True(verified.DestinationRoute.Polyline.Count >= 2);
 
-        // 9. Driver arrives at Drop & completes delivery -> booking COMPLETED & MHE #12345 released
+        // 9. Driver arrives at Drop & completes delivery -> booking COMPLETED & WK15661 released
         using var deliverReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/deliver");
         deliverReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
-        deliverReq.Headers.Add("X-Factory-Id", fac1.Id.ToString());
+        deliverReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
         deliverReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
         deliverReq.Content = JsonContent.Create(new
         {
@@ -423,7 +442,7 @@ public sealed class OpenAccessModeIntegrationTests
             longitude = drop.Longitude,
             accuracyMeters = 5.0,
             clientTimestampUtc = DateTimeOffset.UtcNow,
-            mheAssetId = asset12345.Id
+            mheAssetId = assetWk15661.Id
         });
         var deliverResp = await client.SendAsync(deliverReq);
         Assert.Equal(HttpStatusCode.OK, deliverResp.StatusCode);

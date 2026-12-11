@@ -142,6 +142,24 @@ export class DriverContextStore {
     this._availableDrivers.set(drivers);
     this._availableMheTypes.set(mheTypes);
     this._availableMheAssets.set(mheAssets);
+
+    const checked = this._checkedInEquipment();
+    if (checked && factories.length > 0) {
+      const factoryExists = factories.some((f) => f.id === checked.factoryId);
+      const assetExists = mheAssets.length === 0 || mheAssets.some((a) => a.id === checked.mheAssetId);
+      if (!factoryExists || !assetExists) {
+        this.clearOpenCheckIn();
+        this.saveStorage('cat_mhe_driver_factory_id', '');
+        this.saveStorage('cat_mhe_driver_id', '');
+        this._selectedFactoryId.set('');
+        this._selectedDriverId.set('');
+      }
+    } else if (factories.length > 0 && this._selectedFactoryId() && !factories.some((f) => f.id === this._selectedFactoryId())) {
+      this._selectedFactoryId.set('');
+      this._selectedDriverId.set('');
+      this.saveStorage('cat_mhe_driver_factory_id', '');
+      this.saveStorage('cat_mhe_driver_id', '');
+    }
   }
 
   completeOpenCheckIn(equipment: CheckedInEquipment): void {

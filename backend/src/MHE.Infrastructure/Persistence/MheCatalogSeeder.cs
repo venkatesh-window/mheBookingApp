@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MHE.Domain.Common;
 using MHE.Domain.Entities;
@@ -16,29 +17,31 @@ public static class MheCatalogSeeder
         double DefaultSpeedMps,
         string IconKey);
 
-    private sealed record SeedFactorySpec(
-        string Code,
-        string Name,
-        double CenterLat,
-        double CenterLon,
-        IReadOnlyDictionary<string, string[]> AssetsByTypeCode);
-
     private static readonly SeedTypeSpec[] MheTypeSpecs =
     [
-        new("FORKLIFT", "Forklift", "Counterbalance industrial forklift for heavy pallet and crate handling.", 1000m, 5000m, 3.5, "forklift"),
-        new("TUGGER", "Tugger", "Industrial tugger tractor for train and cart material movement.", 500m, 3500m, 3.2, "forklift"),
-        new("TOW_TRUCK", "Tow-truck", "Heavy yard tow truck for trailer and bulk carrier haulage.", 1500m, 6000m, 3.0, "forklift"),
-        new("STACKER", "Stacker", "Electric stacker for aisle lifting and staging operations.", 500m, 2500m, 2.4, "pallet-truck"),
-        new("HIGH_REACH", "High reach", "High-reach truck for elevated warehouse racking and retrieval.", 500m, 2500m, 3.0, "reach-truck"),
+        new("FORKLIFT", "Forklift", "Counterbalance industrial forklift for heavy pallet and crate handling.", 1000m, 10000m, 3.5, "forklift"),
+        new("BOPT", "BOPT", "Battery operated pallet truck for floor staging and rapid dock movement.", 500m, 3000m, 2.5, "pallet-truck"),
+        new("HIGH_REACH", "High Reach", "High-reach truck for elevated warehouse racking and retrieval.", 500m, 2500m, 3.0, "reach-truck"),
+        new("TOW_TRUCK", "Tow Truck", "Heavy yard tow truck for trailer and bulk carrier haulage.", 1500m, 10000m, 3.0, "forklift"),
         new("OTHERS", "Others", "Specialized auxiliary material handling equipment.", 500m, 5000m, 2.5, "forklift")
     ];
+
+    private static readonly HashSet<string> LegacyDummyFactoryCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "1",
+        "2",
+        "3",
+        "4"
+    };
 
     private static readonly HashSet<string> LegacyDeprecatedTypeCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "ORDER_PICKER",
         "PALLET_JACK",
         "SIDE_LOADER",
-        "WALKIE_STACKER"
+        "WALKIE_STACKER",
+        "TUGGER",
+        "STACKER"
     };
 
     private static readonly (string Suffix, string Name, LocationType Type, double LatOffset, double LonOffset)[] PlaceSpecs =
@@ -74,66 +77,6 @@ public static class MheCatalogSeeder
     private const double CampusCenterLat = 40.6936;
     private const double CampusCenterLon = -89.5890;
 
-    private static readonly SeedFactorySpec[] FactorySpecs =
-    [
-        new(
-            "1",
-            "Factory 1",
-            CampusCenterLat,
-            CampusCenterLon,
-            new Dictionary<string, string[]>
-            {
-                ["FORKLIFT"] = ["12345", "12346"],
-                ["HIGH_REACH"] = ["12347", "12348"],
-                ["TUGGER"] = ["12349", "12350"],
-                ["TOW_TRUCK"] = ["12351", "12352"],
-                ["STACKER"] = ["12353", "12354"],
-                ["OTHERS"] = ["12385"]
-            }),
-        new(
-            "2",
-            "Factory 2",
-            CampusCenterLat,
-            CampusCenterLon,
-            new Dictionary<string, string[]>
-            {
-                ["FORKLIFT"] = ["12355", "12356"],
-                ["HIGH_REACH"] = ["12357", "12358"],
-                ["TUGGER"] = ["12359", "12360"],
-                ["TOW_TRUCK"] = ["12361", "12362"],
-                ["STACKER"] = ["12363", "12364"],
-                ["OTHERS"] = ["12386"]
-            }),
-        new(
-            "3",
-            "Factory 3",
-            CampusCenterLat,
-            CampusCenterLon,
-            new Dictionary<string, string[]>
-            {
-                ["FORKLIFT"] = ["12365", "12366"],
-                ["HIGH_REACH"] = ["12367", "12368"],
-                ["TUGGER"] = ["12369", "12370"],
-                ["TOW_TRUCK"] = ["12371", "12372"],
-                ["STACKER"] = ["12373", "12374"],
-                ["OTHERS"] = ["12387"]
-            }),
-        new(
-            "4",
-            "Factory 4",
-            CampusCenterLat,
-            CampusCenterLon,
-            new Dictionary<string, string[]>
-            {
-                ["FORKLIFT"] = ["12375", "12376"],
-                ["HIGH_REACH"] = ["12377", "12378"],
-                ["TUGGER"] = ["12379", "12380"],
-                ["TOW_TRUCK"] = ["12381", "12382"],
-                ["STACKER"] = ["12383", "12384"],
-                ["OTHERS"] = ["12388"]
-            })
-    ];
-
     private static bool IsLegacySeedCenter(double lat, double lon) =>
         Math.Abs(lon - CampusCenterLon) < 0.0001
         && (Math.Abs(lat - 40.7136) < 0.0001 || Math.Abs(lat - 40.7336) < 0.0001 || Math.Abs(lat - 40.7536) < 0.0001);
@@ -142,22 +85,32 @@ public static class MheCatalogSeeder
     {
         var utcNow = DateTimeOffset.UtcNow;
 
-        foreach (var spec in FactorySpecs)
+        await DeactivateDummyFactoriesAndAssetsAsync(db, utcNow, ct);
+
+        var realAssetNumbers = PlantFleetCatalog.Vehicles
+            .Select(v => v.EquipNumber)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var vehiclesByFactory = PlantFleetCatalog.Vehicles
+            .GroupBy(v => v.FactoryCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var facSpec in PlantFleetCatalog.Factories)
         {
             var factory = await db.Factories
                 .IgnoreQueryFilters()
                 .Include(f => f.DispatchConfig)
-                .FirstOrDefaultAsync(f => f.Code == spec.Code, ct);
+                .FirstOrDefaultAsync(f => f.Code == facSpec.Code, ct);
 
             if (factory is null)
             {
                 factory = new Factory
                 {
-                    Code = spec.Code,
-                    Name = spec.Name,
+                    Code = facSpec.Code,
+                    Name = facSpec.Name,
                     Timezone = "UTC",
-                    CenterLatitude = spec.CenterLat,
-                    CenterLongitude = spec.CenterLon,
+                    CenterLatitude = CampusCenterLat,
+                    CenterLongitude = CampusCenterLon,
                     GeofenceRadiusMeters = 5000,
                     IsActive = true,
                     IsPilot = false,
@@ -169,9 +122,14 @@ public static class MheCatalogSeeder
             else
             {
                 var changed = false;
-                if (!string.Equals(factory.Name, spec.Name, StringComparison.Ordinal))
+                if (!factory.IsActive)
                 {
-                    factory.Name = spec.Name;
+                    factory.IsActive = true;
+                    changed = true;
+                }
+                if (!string.Equals(factory.Name, facSpec.Name, StringComparison.Ordinal))
+                {
+                    factory.Name = facSpec.Name;
                     changed = true;
                 }
                 if (IsLegacySeedCenter(factory.CenterLatitude, factory.CenterLongitude))
@@ -216,69 +174,134 @@ public static class MheCatalogSeeder
                 await db.SaveChangesAsync(ct);
             }
 
-            await EnsureLocationsAndRoadGraphAsync(db, factory, ct);
+            var factoryLocations = await EnsureLocationsAndRoadGraphAsync(db, factory, ct);
 
-            var typeMap = await EnsureMheTypesAsync(db, factory.Id, ct);
-            var existingAssetNumbers = (await db.MheAssets
-                .IgnoreQueryFilters()
-                .Where(a => a.FactoryId == factory.Id)
-                .ToListAsync(ct))
-                .ToDictionary(a => a.AssetNumber, StringComparer.OrdinalIgnoreCase);
+            var facVehicles = vehiclesByFactory.GetValueOrDefault(facSpec.Code, []);
+            var usedTypeCodes = facVehicles
+                .Select(v => v.MheTypeCode)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var (typeCode, assetNumbers) in spec.AssetsByTypeCode)
+            var typeMap = await EnsureMheTypesAsync(db, factory.Id, usedTypeCodes, ct);
+
+            await SyncFactoryVehiclesAndDriversAsync(
+                db,
+                factory,
+                facVehicles,
+                realAssetNumbers,
+                typeMap,
+                factoryLocations,
+                utcNow,
+                ct);
+        }
+    }
+
+    private static async Task DeactivateDummyFactoriesAndAssetsAsync(
+        MheDbContext db,
+        DateTimeOffset utcNow,
+        CancellationToken ct)
+    {
+        var dummyFactories = await db.Factories
+            .IgnoreQueryFilters()
+            .Where(f => LegacyDummyFactoryCodes.Contains(f.Code))
+            .ToListAsync(ct);
+
+        if (dummyFactories.Count == 0)
+        {
+            return;
+        }
+
+        var dummyFactoryIds = dummyFactories.Select(f => f.Id).ToList();
+        var dirty = false;
+
+        foreach (var df in dummyFactories)
+        {
+            if (df.IsActive)
             {
-                var mheType = typeMap[typeCode];
-                foreach (var assetNum in assetNumbers)
-                {
-                    if (!existingAssetNumbers.TryGetValue(assetNum, out var asset))
-                    {
-                        asset = new MheAsset
-                        {
-                            FactoryId = factory.Id,
-                            MheTypeId = mheType.Id,
-                            AssetNumber = assetNum,
-                            CapacityKg = mheType.MaxCapacityKg,
-                            OperationalStatus = MheOperationalStatus.Operational,
-                            AvailabilityStatus = MheAvailabilityStatus.Available,
-                            LastLatitude = factory.CenterLatitude,
-                            LastLongitude = factory.CenterLongitude,
-                            UpdatedAt = utcNow
-                        };
-                        db.MheAssets.Add(asset);
-                        await db.SaveChangesAsync(ct);
-                        existingAssetNumbers[assetNum] = asset;
-                    }
-                    else
-                    {
-                        var assetDirty = false;
-                        if (asset.MheTypeId != mheType.Id)
-                        {
-                            asset.MheTypeId = mheType.Id;
-                            assetDirty = true;
-                        }
-                        if (asset.LastLatitude.HasValue && asset.LastLongitude.HasValue
-                            && IsLegacySeedCenter(asset.LastLatitude.Value, asset.LastLongitude.Value))
-                        {
-                            asset.LastLatitude = factory.CenterLatitude;
-                            asset.LastLongitude = factory.CenterLongitude;
-                            assetDirty = true;
-                        }
-                        if (assetDirty)
-                        {
-                            asset.UpdatedAt = utcNow;
-                            await db.SaveChangesAsync(ct);
-                        }
-                    }
-
-                    await EnsureOperatorSlotForAssetAsync(db, factory, mheType, asset, utcNow, ct);
-                }
+                df.IsActive = false;
+                dirty = true;
             }
+        }
+
+        var dummyTypes = await db.MheTypes
+            .IgnoreQueryFilters()
+            .Where(t => dummyFactoryIds.Contains(t.FactoryId) && t.IsActive)
+            .ToListAsync(ct);
+        foreach (var dt in dummyTypes)
+        {
+            dt.IsActive = false;
+            dirty = true;
+        }
+
+        var dummyAssets = await db.MheAssets
+            .IgnoreQueryFilters()
+            .Where(a => dummyFactoryIds.Contains(a.FactoryId) && a.OperationalStatus != MheOperationalStatus.Retired)
+            .ToListAsync(ct);
+        foreach (var da in dummyAssets)
+        {
+            da.OperationalStatus = MheOperationalStatus.Retired;
+            da.AvailabilityStatus = MheAvailabilityStatus.Unavailable;
+            da.CurrentBookingId = null;
+            da.UpdatedAt = utcNow;
+            dirty = true;
+        }
+
+        var dummyAssignments = await db.DriverFactoryAssignments
+            .IgnoreQueryFilters()
+            .Where(a => dummyFactoryIds.Contains(a.FactoryId) && a.IsActive)
+            .ToListAsync(ct);
+        foreach (var a in dummyAssignments)
+        {
+            a.IsActive = false;
+            dirty = true;
+        }
+
+        var dummyQuals = await db.DriverQualifications
+            .IgnoreQueryFilters()
+            .Where(q => dummyFactoryIds.Contains(q.FactoryId) && q.IsActive)
+            .ToListAsync(ct);
+        foreach (var q in dummyQuals)
+        {
+            q.IsActive = false;
+            dirty = true;
+        }
+
+        var dummyAvails = await db.DriverAvailabilities
+            .IgnoreQueryFilters()
+            .Where(a => dummyFactoryIds.Contains(a.FactoryId) && (a.Status != DriverAvailabilityStatus.Offline || a.IsOnline || a.CurrentMheAssetId != null))
+            .ToListAsync(ct);
+        foreach (var av in dummyAvails)
+        {
+            av.Status = DriverAvailabilityStatus.Offline;
+            av.IsOnline = false;
+            av.CurrentMheAssetId = null;
+            av.CurrentBookingId = null;
+            av.UpdatedAt = utcNow;
+            dirty = true;
+        }
+
+        var dummyDriverIds = dummyAssignments.Select(a => a.DriverId).Distinct().ToList();
+        if (dummyDriverIds.Count > 0)
+        {
+            var dummyDrivers = await db.Drivers
+                .Where(d => dummyDriverIds.Contains(d.Id) && d.IsActive)
+                .ToListAsync(ct);
+            foreach (var dd in dummyDrivers)
+            {
+                dd.IsActive = false;
+                dirty = true;
+            }
+        }
+
+        if (dirty)
+        {
+            await db.SaveChangesAsync(ct);
         }
     }
 
     private static async Task<Dictionary<string, MheType>> EnsureMheTypesAsync(
         MheDbContext db,
         Guid factoryId,
+        HashSet<string> usedTypeCodes,
         CancellationToken ct)
     {
         var existing = (await db.MheTypes
@@ -287,18 +310,33 @@ public static class MheCatalogSeeder
             .ToListAsync(ct))
             .ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
 
+        var dirty = false;
+
         foreach (var ts in MheTypeSpecs)
         {
+            var shouldBeActive = usedTypeCodes.Contains(ts.Code);
             if (existing.TryGetValue(ts.Code, out var found))
             {
-                if (!found.IsActive || found.Name != ts.Name || found.IconKey != ts.IconKey)
+                if (found.IsActive != shouldBeActive
+                    || found.Name != ts.Name
+                    || found.Description != ts.Description
+                    || found.MaxCapacityKg != ts.MaxCapacityKg
+                    || found.IconKey != ts.IconKey)
                 {
-                    found.IsActive = true;
+                    found.IsActive = shouldBeActive;
                     found.Name = ts.Name;
                     found.Description = ts.Description;
+                    found.MinCapacityKg = ts.MinCapacityKg;
+                    found.MaxCapacityKg = ts.MaxCapacityKg;
+                    found.DefaultSpeedMps = ts.DefaultSpeedMps;
                     found.IconKey = ts.IconKey;
-                    await db.SaveChangesAsync(ct);
+                    dirty = true;
                 }
+                continue;
+            }
+
+            if (!shouldBeActive)
+            {
                 continue;
             }
 
@@ -315,23 +353,29 @@ public static class MheCatalogSeeder
                 IsActive = true
             };
             db.MheTypes.Add(entity);
-            await db.SaveChangesAsync(ct);
             existing[ts.Code] = entity;
+            dirty = true;
         }
 
-        foreach (var legacyCode in LegacyDeprecatedTypeCodes)
+        foreach (var existingType in existing.Values)
         {
-            if (existing.TryGetValue(legacyCode, out var legacy) && legacy.IsActive)
+            if ((LegacyDeprecatedTypeCodes.Contains(existingType.Code) || !usedTypeCodes.Contains(existingType.Code))
+                && existingType.IsActive)
             {
-                legacy.IsActive = false;
-                await db.SaveChangesAsync(ct);
+                existingType.IsActive = false;
+                dirty = true;
             }
+        }
+
+        if (dirty)
+        {
+            await db.SaveChangesAsync(ct);
         }
 
         return existing;
     }
 
-    private static async Task EnsureLocationsAndRoadGraphAsync(
+    private static async Task<IReadOnlyList<FactoryLocation>> EnsureLocationsAndRoadGraphAsync(
         MheDbContext db,
         Factory factory,
         CancellationToken ct)
@@ -352,6 +396,7 @@ public static class MheCatalogSeeder
             .Where(l => l.FactoryId == factory.Id)
             .ToListAsync(ct);
 
+        var locDirty = false;
         foreach (var loc in existingLocations)
         {
             if (legacyLocCodes.Contains(loc.Code) && loc.IsActive)
@@ -359,6 +404,7 @@ public static class MheCatalogSeeder
                 loc.IsActive = false;
                 loc.IsPickupAllowed = false;
                 loc.IsDropAllowed = false;
+                locDirty = true;
             }
         }
 
@@ -369,17 +415,17 @@ public static class MheCatalogSeeder
             var code = $"F{factory.Code}-{ps.Suffix}";
             if (existingLocMap.TryGetValue(code, out var existingLoc))
             {
-                // Migrate legacy per-factory shifted placeholder coords (40.7136/40.7336/40.7536 + offset) to shared campus coords
                 if (Math.Abs(existingLoc.Longitude - (CampusCenterLon + ps.LonOffset)) < 0.0001
                     && IsLegacySeedCenter(existingLoc.Latitude - ps.LatOffset, CampusCenterLon))
                 {
                     existingLoc.Latitude = CampusCenterLat + ps.LatOffset;
                     existingLoc.Longitude = CampusCenterLon + ps.LonOffset;
+                    locDirty = true;
                 }
                 continue;
             }
 
-            db.FactoryLocations.Add(new FactoryLocation
+            var createdLoc = new FactoryLocation
             {
                 FactoryId = factory.Id,
                 Code = code,
@@ -391,9 +437,16 @@ public static class MheCatalogSeeder
                 IsPickupAllowed = true,
                 IsDropAllowed = true,
                 IsActive = true
-            });
+            };
+            db.FactoryLocations.Add(createdLoc);
+            existingLocMap[code] = createdLoc;
+            existingLocations.Add(createdLoc);
+            locDirty = true;
         }
-        await db.SaveChangesAsync(ct);
+        if (locDirty)
+        {
+            await db.SaveChangesAsync(ct);
+        }
 
         var existingNodes = (await db.FactoryRoadNodes
             .IgnoreQueryFilters()
@@ -401,6 +454,7 @@ public static class MheCatalogSeeder
             .ToListAsync(ct))
             .ToDictionary(n => n.NodeCode, StringComparer.OrdinalIgnoreCase);
 
+        var nodeDirty = false;
         var placeNodes = new List<FactoryRoadNode>(PlaceSpecs.Length);
         foreach (var ps in PlaceSpecs)
         {
@@ -419,17 +473,21 @@ public static class MheCatalogSeeder
                     IsActive = true
                 };
                 db.FactoryRoadNodes.Add(node);
-                await db.SaveChangesAsync(ct);
                 existingNodes[nodeCode] = node;
+                nodeDirty = true;
             }
             else if (Math.Abs(node.Longitude - (CampusCenterLon + ps.LonOffset)) < 0.0001
                 && IsLegacySeedCenter(node.Latitude - ps.LatOffset, CampusCenterLon))
             {
                 node.Latitude = CampusCenterLat + ps.LatOffset;
                 node.Longitude = CampusCenterLon + ps.LonOffset;
-                await db.SaveChangesAsync(ct);
+                nodeDirty = true;
             }
             placeNodes.Add(node);
+        }
+        if (nodeDirty)
+        {
+            await db.SaveChangesAsync(ct);
         }
 
         var existingEdges = (await db.FactoryRoadEdges
@@ -439,6 +497,7 @@ public static class MheCatalogSeeder
             .ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var edgeDirty = false;
         void TryAddEdge(string suffix, FactoryRoadNode a, FactoryRoadNode b)
         {
             var edgeCode = $"F{factory.Code}-RE-{suffix}";
@@ -458,6 +517,7 @@ public static class MheCatalogSeeder
                 IsRestrictedZone = false,
                 SpeedLimitMps = 4.0
             });
+            edgeDirty = true;
         }
 
         // Connect all 26 places in a bidirectional loop + hub shortcuts for valid A* routes everywhere
@@ -471,95 +531,329 @@ public static class MheCatalogSeeder
                 TryAddEdge($"HUB-{i + 1}", placeNodes[0], placeNodes[i]);
             }
         }
-        await db.SaveChangesAsync(ct);
-    }
-
-    private static async Task EnsureOperatorSlotForAssetAsync(
-        MheDbContext db,
-        Factory factory,
-        MheType mheType,
-        MheAsset asset,
-        DateTimeOffset utcNow,
-        CancellationToken ct)
-    {
-        var driverCode = $"OP-{asset.AssetNumber}";
-        var driver = await db.Drivers
-            .FirstOrDefaultAsync(d => d.DriverCode == driverCode, ct);
-
-        if (driver is null)
+        if (edgeDirty)
         {
-            driver = new Driver
-            {
-                DriverCode = driverCode,
-                DisplayName = $"Operator {asset.AssetNumber}",
-                BadgeNumber = asset.AssetNumber,
-                IsActive = true,
-                CreatedAt = utcNow
-            };
-            db.Drivers.Add(driver);
             await db.SaveChangesAsync(ct);
         }
 
-        var hasAssignment = await db.DriverFactoryAssignments
+        return existingLocations.Where(l => l.IsActive).ToList();
+    }
+
+    private static FactoryLocation? ResolveHomeLocation(string bay, IReadOnlyList<FactoryLocation> locations)
+    {
+        if (locations.Count == 0) return null;
+        var norm = bay.Trim().ToUpperInvariant();
+        string? targetName = norm switch
+        {
+            "WH" => "Pt ware house",
+            "BAY 6" => "Bay 6",
+            "BAY 7" => "Bay 7",
+            "BAY 8" => "Bay 8",
+            "BAY 9" => "Bay 9",
+            "BAY 10" => "Bay 10",
+            "PAINT PLANT" or "PAINTSHOP" => "Pain shop",
+            "LSC-1" or "LSC1" or "LSC - 1" => "Lsc 1 warehouse",
+            "LSC-2" => "Lsc 2 warehouse",
+            "OHT" or "OHT LOGISTICS" => "Oht vse",
+            "ENGINE YARD" => "Engine yard",
+            "SHIPMENT" or "EXT WH" => "New shipment area",
+            _ => null
+        };
+        return targetName is null
+            ? locations.FirstOrDefault(l => string.Equals(l.Name, "Pt ware house", StringComparison.OrdinalIgnoreCase))
+            : locations.FirstOrDefault(l => string.Equals(l.Name, targetName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task SyncFactoryVehiclesAndDriversAsync(
+        MheDbContext db,
+        Factory factory,
+        IReadOnlyList<PlantFleetCatalog.PlantVehicleDef> vehicles,
+        HashSet<string> allRealEquipNumbers,
+        Dictionary<string, MheType> typeMap,
+        IReadOnlyList<FactoryLocation> locations,
+        DateTimeOffset utcNow,
+        CancellationToken ct)
+    {
+        var facAssetsList = await db.MheAssets
             .IgnoreQueryFilters()
-            .AnyAsync(a => a.FactoryId == factory.Id && a.DriverId == driver.Id, ct);
+            .Where(a => a.FactoryId == factory.Id)
+            .ToListAsync(ct);
+        var facAssetMap = facAssetsList.ToDictionary(a => a.AssetNumber, StringComparer.OrdinalIgnoreCase);
 
-        if (!hasAssignment)
-        {
-            db.DriverFactoryAssignments.Add(new DriverFactoryAssignment
-            {
-                DriverId = driver.Id,
-                FactoryId = factory.Id,
-                IsPrimary = true,
-                IsActive = true,
-                AssignedAt = utcNow
-            });
-        }
-
-        var hasQual = await db.DriverQualifications
+        // Also check global asset numbers in case a vehicle moved factories
+        var vehicleNums = vehicles.Select(v => v.EquipNumber).ToList();
+        var globalAssetsMap = (await db.MheAssets
             .IgnoreQueryFilters()
-            .AnyAsync(q => q.FactoryId == factory.Id && q.DriverId == driver.Id && q.MheTypeId == mheType.Id, ct);
+            .Where(a => vehicleNums.Contains(a.AssetNumber))
+            .ToListAsync(ct))
+            .ToDictionary(a => a.AssetNumber, StringComparer.OrdinalIgnoreCase);
 
-        if (!hasQual)
+        var assetsDirty = false;
+        foreach (var existingAsset in facAssetsList)
         {
-            db.DriverQualifications.Add(new DriverQualification
+            if (!allRealEquipNumbers.Contains(existingAsset.AssetNumber) && existingAsset.OperationalStatus != MheOperationalStatus.Retired)
             {
-                DriverId = driver.Id,
-                FactoryId = factory.Id,
-                MheTypeId = mheType.Id,
-                CertificationCode = $"CERT-{asset.AssetNumber}",
-                ValidFrom = utcNow.AddDays(-1),
-                IsActive = true
-            });
+                existingAsset.OperationalStatus = MheOperationalStatus.Retired;
+                existingAsset.AvailabilityStatus = MheAvailabilityStatus.Unavailable;
+                existingAsset.CurrentBookingId = null;
+                existingAsset.UpdatedAt = utcNow;
+                assetsDirty = true;
+            }
         }
 
-        var existingAvail = await db.DriverAvailabilities
+        var syncedAssets = new List<(PlantFleetCatalog.PlantVehicleDef Spec, MheType Type, MheAsset Asset)>(vehicles.Count);
+
+        foreach (var v in vehicles)
+        {
+            var mheType = typeMap[v.MheTypeCode];
+            var homeLoc = ResolveHomeLocation(v.Bay, locations);
+            var initLat = homeLoc?.Latitude ?? factory.CenterLatitude;
+            var initLon = homeLoc?.Longitude ?? factory.CenterLongitude;
+
+            var attrsJson = JsonSerializer.Serialize(new
+            {
+                assignedTo = v.AssignedTo,
+                supervisor = v.Supervisor,
+                bay = v.Bay,
+                deviceImei = v.DeviceImei,
+                yearMf = v.YearMf,
+                movingType = v.MovingType,
+                make = v.Make,
+                machineModel = v.MachineModel,
+                capacityName = v.CapacityName,
+                vsm = v.Vsm,
+                nomenclature = v.Nomenclature,
+                inTime = v.InTime,
+                outTime = v.OutTime,
+                lastUpdatedTime = v.LastUpdatedTime
+            });
+
+            if (!facAssetMap.TryGetValue(v.EquipNumber, out var asset) && !globalAssetsMap.TryGetValue(v.EquipNumber, out asset))
+            {
+                asset = new MheAsset
+                {
+                    FactoryId = factory.Id,
+                    MheTypeId = mheType.Id,
+                    AssetNumber = v.EquipNumber,
+                    CapacityKg = v.CapacityKg,
+                    OperationalStatus = MheOperationalStatus.Operational,
+                    AvailabilityStatus = MheAvailabilityStatus.Available,
+                    HomeLocationId = homeLoc?.Id,
+                    LastLatitude = initLat,
+                    LastLongitude = initLon,
+                    AttributesJson = attrsJson,
+                    UpdatedAt = utcNow
+                };
+                db.MheAssets.Add(asset);
+                assetsDirty = true;
+            }
+            else
+            {
+                var dirty = false;
+                if (asset.FactoryId != factory.Id)
+                {
+                    asset.FactoryId = factory.Id;
+                    dirty = true;
+                }
+                if (asset.MheTypeId != mheType.Id)
+                {
+                    asset.MheTypeId = mheType.Id;
+                    dirty = true;
+                }
+                if (asset.CapacityKg != v.CapacityKg)
+                {
+                    asset.CapacityKg = v.CapacityKg;
+                    dirty = true;
+                }
+                if (asset.OperationalStatus == MheOperationalStatus.Retired)
+                {
+                    asset.OperationalStatus = MheOperationalStatus.Operational;
+                    if (asset.CurrentBookingId is null)
+                    {
+                        asset.AvailabilityStatus = MheAvailabilityStatus.Available;
+                    }
+                    dirty = true;
+                }
+                if (asset.HomeLocationId != homeLoc?.Id)
+                {
+                    asset.HomeLocationId = homeLoc?.Id;
+                    dirty = true;
+                }
+                if (!asset.LastLatitude.HasValue || !asset.LastLongitude.HasValue
+                    || IsLegacySeedCenter(asset.LastLatitude.Value, asset.LastLongitude.Value))
+                {
+                    asset.LastLatitude = initLat;
+                    asset.LastLongitude = initLon;
+                    dirty = true;
+                }
+                if (!string.Equals(asset.AttributesJson, attrsJson, StringComparison.Ordinal))
+                {
+                    asset.AttributesJson = attrsJson;
+                    dirty = true;
+                }
+                if (dirty)
+                {
+                    asset.UpdatedAt = utcNow;
+                    assetsDirty = true;
+                }
+            }
+
+            syncedAssets.Add((v, mheType, asset));
+        }
+
+        if (assetsDirty)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Batch sync operator slots for each real vehicle
+        var driverCodes = vehicles.Select(v => $"OP-{v.EquipNumber}").ToList();
+        var existingDrivers = (await db.Drivers
+            .Where(d => driverCodes.Contains(d.DriverCode))
+            .ToListAsync(ct))
+            .ToDictionary(d => d.DriverCode, StringComparer.OrdinalIgnoreCase);
+
+        var drvDirty = false;
+        foreach (var (v, _, _) in syncedAssets)
+        {
+            var code = $"OP-{v.EquipNumber}";
+            var displayName = !string.IsNullOrWhiteSpace(v.AssignedTo)
+                ? v.AssignedTo
+                : $"Operator {v.EquipNumber}";
+
+            if (!existingDrivers.TryGetValue(code, out var driver))
+            {
+                driver = new Driver
+                {
+                    DriverCode = code,
+                    DisplayName = displayName,
+                    BadgeNumber = v.EquipNumber,
+                    IsActive = true,
+                    CreatedAt = utcNow
+                };
+                db.Drivers.Add(driver);
+                existingDrivers[code] = driver;
+                drvDirty = true;
+            }
+            else
+            {
+                if (!driver.IsActive)
+                {
+                    driver.IsActive = true;
+                    drvDirty = true;
+                }
+                if (!string.Equals(driver.DisplayName, displayName, StringComparison.Ordinal))
+                {
+                    driver.DisplayName = displayName;
+                    drvDirty = true;
+                }
+                if (!string.Equals(driver.BadgeNumber, v.EquipNumber, StringComparison.Ordinal))
+                {
+                    driver.BadgeNumber = v.EquipNumber;
+                    drvDirty = true;
+                }
+            }
+        }
+        if (drvDirty)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
+        var driverIds = existingDrivers.Values.Select(d => d.Id).ToList();
+
+        var existingAssignments = (await db.DriverFactoryAssignments
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(a => a.FactoryId == factory.Id && a.DriverId == driver.Id, ct);
+            .Where(a => a.FactoryId == factory.Id && driverIds.Contains(a.DriverId))
+            .ToListAsync(ct))
+            .ToDictionary(a => a.DriverId);
 
-        if (existingAvail is null)
+        var existingQuals = (await db.DriverQualifications
+            .IgnoreQueryFilters()
+            .Where(q => q.FactoryId == factory.Id && driverIds.Contains(q.DriverId))
+            .ToListAsync(ct))
+            .GroupBy(q => (q.DriverId, q.MheTypeId))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var existingAvails = (await db.DriverAvailabilities
+            .IgnoreQueryFilters()
+            .Where(a => a.FactoryId == factory.Id && driverIds.Contains(a.DriverId))
+            .ToListAsync(ct))
+            .ToDictionary(a => a.DriverId);
+
+        var linkDirty = false;
+        foreach (var (v, mheType, asset) in syncedAssets)
         {
-            db.DriverAvailabilities.Add(new DriverAvailability
+            var driver = existingDrivers[$"OP-{v.EquipNumber}"];
+
+            if (!existingAssignments.TryGetValue(driver.Id, out var assign))
             {
-                DriverId = driver.Id,
-                FactoryId = factory.Id,
-                Status = DriverAvailabilityStatus.Offline,
-                IsOnline = false,
-                CurrentMheAssetId = asset.Id,
-                CurrentLatitude = factory.CenterLatitude,
-                CurrentLongitude = factory.CenterLongitude,
-                LastLocationAt = utcNow,
-                UpdatedAt = utcNow
-            });
-        }
-        else if (existingAvail.CurrentLatitude.HasValue && existingAvail.CurrentLongitude.HasValue
-            && IsLegacySeedCenter(existingAvail.CurrentLatitude.Value, existingAvail.CurrentLongitude.Value))
-        {
-            existingAvail.CurrentLatitude = factory.CenterLatitude;
-            existingAvail.CurrentLongitude = factory.CenterLongitude;
-            existingAvail.UpdatedAt = utcNow;
+                db.DriverFactoryAssignments.Add(new DriverFactoryAssignment
+                {
+                    DriverId = driver.Id,
+                    FactoryId = factory.Id,
+                    IsPrimary = true,
+                    IsActive = true,
+                    AssignedAt = utcNow
+                });
+                linkDirty = true;
+            }
+            else if (!assign.IsActive)
+            {
+                assign.IsActive = true;
+                linkDirty = true;
+            }
+
+            if (!existingQuals.TryGetValue((driver.Id, mheType.Id), out var qual))
+            {
+                db.DriverQualifications.Add(new DriverQualification
+                {
+                    DriverId = driver.Id,
+                    FactoryId = factory.Id,
+                    MheTypeId = mheType.Id,
+                    CertificationCode = $"CERT-{v.EquipNumber}",
+                    ValidFrom = utcNow.AddDays(-1),
+                    IsActive = true
+                });
+                linkDirty = true;
+            }
+            else if (!qual.IsActive)
+            {
+                qual.IsActive = true;
+                linkDirty = true;
+            }
+
+            var initLat = asset.LastLatitude ?? factory.CenterLatitude;
+            var initLon = asset.LastLongitude ?? factory.CenterLongitude;
+
+            if (!existingAvails.TryGetValue(driver.Id, out var avail))
+            {
+                db.DriverAvailabilities.Add(new DriverAvailability
+                {
+                    DriverId = driver.Id,
+                    FactoryId = factory.Id,
+                    Status = DriverAvailabilityStatus.Offline,
+                    IsOnline = false,
+                    CurrentMheAssetId = asset.Id,
+                    CurrentLatitude = initLat,
+                    CurrentLongitude = initLon,
+                    LastLocationAt = utcNow,
+                    UpdatedAt = utcNow
+                });
+                linkDirty = true;
+            }
+            else if (avail.CurrentLatitude.HasValue && avail.CurrentLongitude.HasValue
+                && IsLegacySeedCenter(avail.CurrentLatitude.Value, avail.CurrentLongitude.Value))
+            {
+                avail.CurrentLatitude = initLat;
+                avail.CurrentLongitude = initLon;
+                avail.UpdatedAt = utcNow;
+                linkDirty = true;
+            }
         }
 
-        await db.SaveChangesAsync(ct);
+        if (linkDirty)
+        {
+            await db.SaveChangesAsync(ct);
+        }
     }
 }

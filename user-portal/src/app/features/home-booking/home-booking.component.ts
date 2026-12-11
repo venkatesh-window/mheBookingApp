@@ -14,10 +14,9 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
 
 const CATEGORY_ORDER: readonly string[] = [
   'FORKLIFT',
-  'TUGGER',
-  'TOW_TRUCK',
-  'STACKER',
+  'BOPT',
   'HIGH_REACH',
+  'TOW_TRUCK',
   'OTHERS'
 ];
 

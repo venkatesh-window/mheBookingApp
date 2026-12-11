@@ -29,9 +29,9 @@ describe('HomeBookingComponent', () => {
   function flushInitialData(): void {
     const ctxReq = httpMock.expectOne((r) => r.url.endsWith('/factory/context'));
     ctxReq.flush({
-      factoryId: 'fac-1',
-      factoryCode: '1',
-      factoryName: 'Factory 1',
+      factoryId: 'fac-pt',
+      factoryCode: 'PT',
+      factoryName: 'PT',
       timezone: 'UTC',
       centerLatitude: 40.6936,
       centerLongitude: -89.5890,
@@ -97,16 +97,16 @@ describe('HomeBookingComponent', () => {
         currentlyAvailableUnits: 2
       },
       {
-        id: 'mhe-tug',
-        code: 'TUGGER',
-        name: 'Tugger',
-        description: 'Tugger',
+        id: 'mhe-bopt',
+        code: 'BOPT',
+        name: 'BOPT',
+        description: 'BOPT',
         minCapacityKg: 500,
-        maxCapacityKg: 3500,
-        defaultSpeedMps: 3.2,
-        iconKey: 'forklift',
-        totalOperationalUnits: 2,
-        currentlyAvailableUnits: 2
+        maxCapacityKg: 3000,
+        defaultSpeedMps: 2.5,
+        iconKey: 'pallet-truck',
+        totalOperationalUnits: 5,
+        currentlyAvailableUnits: 5
       }
     ]);
   }
@@ -130,7 +130,7 @@ describe('HomeBookingComponent', () => {
     expect(el.textContent).not.toContain('Book Immediately');
 
     const cmp = fixture.componentInstance;
-    expect(cmp.orderedMheTypes().map((m) => m.name)).toEqual(['Forklift', 'Tugger']);
+    expect(cmp.orderedMheTypes().map((m) => m.name)).toEqual(['Forklift', 'BOPT']);
     expect(cmp.locations().length).toBe(2);
 
     // Same location validation
@@ -172,25 +172,25 @@ describe('HomeBookingComponent', () => {
       canSchedule: true,
       summaryMessage: '2 slot(s) free with no conflicting bookings during the scheduled window.',
       availableVehicles: [
-        { assetId: 'a1', assetNumber: '12345', mheTypeId: 'mhe-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', capacityKg: 5000 },
-        { assetId: 'a2', assetNumber: '12346', mheTypeId: 'mhe-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', capacityKg: 5000 }
+        { assetId: 'a1', assetNumber: 'WK15661', mheTypeId: 'mhe-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', capacityKg: 3000 },
+        { assetId: 'a2', assetNumber: '24439', mheTypeId: 'mhe-fl', mheTypeCode: 'FORKLIFT', mheTypeName: 'Forklift', capacityKg: 3000 }
       ]
     });
 
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('#12345');
-    expect(el.textContent).toContain('#12346');
+    expect(el.textContent).toContain('#WK15661');
+    expect(el.textContent).toContain('#24439');
     expect(el.textContent).toContain('2 free slot(s)');
   });
 
   it('should preserve selected pickup, drop, and equipment category name when switching factory for vehicle search', () => {
     store.setAuthRequired(false);
     store.setAvailableFactories([
-      { id: 'fac-1', code: '1', name: 'Factory 1' },
-      { id: 'fac-2', code: '2', name: 'Factory 2' }
+      { id: 'fac-pt', code: 'PT', name: 'PT' },
+      { id: 'fac-ri', code: 'RI', name: 'RI' }
     ]);
-    store.setSelectedFactoryId('fac-1');
+    store.setSelectedFactoryId('fac-pt');
 
     const fixture = TestBed.createComponent(HomeBookingComponent);
     fixture.detectChanges();
@@ -200,16 +200,16 @@ describe('HomeBookingComponent', () => {
     const cmp = fixture.componentInstance;
     cmp.onPickupSelect('loc-1'); // Pt ware house
     cmp.onDropSelect('loc-2');   // Sfo dock
-    cmp.onMheSelect('mhe-tug');  // Tugger
+    cmp.onMheSelect('mhe-bopt'); // BOPT
 
-    // Switch factory to Factory 2 (used only for vehicle lookup)
-    cmp.onFactorySelect('fac-2');
+    // Switch factory to RI (used only for vehicle lookup)
+    cmp.onFactorySelect('fac-ri');
     fixture.detectChanges();
 
     httpMock.expectOne((r) => r.url.endsWith('/factory/context')).flush({
-      factoryId: 'fac-2',
-      factoryCode: '2',
-      factoryName: 'Factory 2',
+      factoryId: 'fac-ri',
+      factoryCode: 'RI',
+      factoryName: 'RI',
       timezone: 'UTC',
       centerLatitude: 40.6936,
       centerLongitude: -89.5890,
@@ -266,23 +266,23 @@ describe('HomeBookingComponent', () => {
         name: 'Forklift',
         description: 'Forklift',
         minCapacityKg: 1000,
-        maxCapacityKg: 5000,
+        maxCapacityKg: 10000,
         defaultSpeedMps: 3.5,
         iconKey: 'forklift',
-        totalOperationalUnits: 2,
-        currentlyAvailableUnits: 2
+        totalOperationalUnits: 22,
+        currentlyAvailableUnits: 22
       },
       {
-        id: 'fac2-mhe-tug',
-        code: 'TUGGER',
-        name: 'Tugger',
-        description: 'Tugger',
+        id: 'fac2-mhe-bopt',
+        code: 'BOPT',
+        name: 'BOPT',
+        description: 'BOPT',
         minCapacityKg: 500,
-        maxCapacityKg: 3500,
-        defaultSpeedMps: 3.2,
-        iconKey: 'forklift',
-        totalOperationalUnits: 2,
-        currentlyAvailableUnits: 2
+        maxCapacityKg: 3000,
+        defaultSpeedMps: 2.5,
+        iconKey: 'pallet-truck',
+        totalOperationalUnits: 6,
+        currentlyAvailableUnits: 6
       }
     ]);
 
@@ -291,6 +291,6 @@ describe('HomeBookingComponent', () => {
     expect(cmp.selectedPickup()?.factoryLocationId).toBe('fac2-loc-1');
     expect(cmp.selectedDrop()?.label).toBe('Sfo dock');
     expect(cmp.selectedDrop()?.factoryLocationId).toBe('fac2-loc-2');
-    expect(cmp.selectedMheId()).toBe('fac2-mhe-tug');
+    expect(cmp.selectedMheId()).toBe('fac2-mhe-bopt');
   });
 });

@@ -44,7 +44,7 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
 
   const sampleVehicles: SearchingAvailableVehicle[] = [
     {
-      assetNumber: '12345',
+      assetNumber: 'WK15661',
       mheTypeName: 'Forklift',
       latitude: 40.6936,
       longitude: -89.5890,

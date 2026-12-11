@@ -18,7 +18,7 @@ import { IndustrialIconComponent } from './shared/components/industrial-icon.com
           <div class="brand-text">
             <span class="portal-name">Equipment Request Portal</span>
             @if (store.factory(); as f) {
-              <span class="factory-badge">{{ f.factoryCode }} / {{ f.factoryName }}</span>
+              <span class="factory-badge">{{ f.factoryCode.toUpperCase() === f.factoryName.toUpperCase() ? f.factoryName : f.factoryCode + ' / ' + f.factoryName }}</span>
             } @else {
               <span class="factory-badge">Open Access Mode</span>
             }

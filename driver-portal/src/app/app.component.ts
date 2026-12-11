@@ -124,7 +124,7 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
                       [class.is-selected]="draftFactoryId() === fac.id"
                       (click)="chooseFactory(fac.id)">
                       <strong>{{ fac.name }}</strong>
-                      <small>Factory ID: {{ fac.code }}</small>
+                      <small>{{ factoryAssetCount(fac.id) }} units</small>
                     </button>
                   }
                 </div>
@@ -160,7 +160,7 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
                   <input
                     type="search"
                     class="search-input"
-                    placeholder="Search MHE # (e.g. 12345)"
+                    placeholder="Search Equip # (e.g. 8784 or WK15661)"
                     [ngModel]="assetSearch()"
                     (ngModelChange)="assetSearch.set($event)" />
                 </div>
@@ -233,9 +233,9 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
     .filter-pill { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg-surface); font-size: 13px; font-weight: 600; cursor: pointer; &.is-active { background: var(--ink-primary); border-color: var(--ink-primary); color: #ffffff; } }
     .mhe-head-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .search-input { padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); font-size: 13px; min-width: 210px; }
-    .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
+    .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
     .asset-card { padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); display: grid; gap: 4px; text-align: left; cursor: pointer; &.is-selected { border: 2px solid var(--ink-primary); background: #fff8dc; } &.in-use { opacity: 0.6; } }
-    .asset-num { font-family: var(--font-mono); font-size: 16px; font-weight: 800; }
+    .asset-num { font-family: var(--font-mono); font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
     .asset-type { font-size: 12px; color: var(--ink-secondary); font-weight: 600; }
     .asset-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--ink-muted); }
     .setup-footer { padding-top: 12px; border-top: 1px solid var(--border-hairline); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -307,8 +307,11 @@ export class AppComponent implements OnInit {
     this.api.getOpenBootstrap().subscribe({
       next: (boot) => {
         this.store.setOpenCatalog(boot.factories, boot.drivers, boot.mheTypes ?? [], boot.mheAssets ?? []);
-        if (!this.draftFactoryId() && boot.factories.length > 0) {
-          this.draftFactoryId.set(this.store.selectedFactoryId() || boot.factories[0].id);
+        const currentDraft = this.draftFactoryId();
+        if (boot.factories.length > 0 && (!currentDraft || !boot.factories.some((f) => f.id === currentDraft))) {
+          const fallback = this.store.selectedFactoryId();
+          const validFallback = boot.factories.some((f) => f.id === fallback) ? fallback : boot.factories[0].id;
+          this.draftFactoryId.set(validFallback);
         }
         this.loadingCatalog.set(false);
       },
@@ -317,6 +320,10 @@ export class AppComponent implements OnInit {
         this.checkInError.set('Unable to load factory and MHE catalog from backend.');
       }
     });
+  }
+
+  factoryAssetCount(factoryId: string): number {
+    return this.store.availableMheAssets().filter((a) => a.factoryId === factoryId).length;
   }
 
   chooseFactory(factoryId: string): void {

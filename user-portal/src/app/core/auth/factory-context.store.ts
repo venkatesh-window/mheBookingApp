@@ -75,8 +75,9 @@ export class FactoryContextStore {
 
   setAvailableFactories(factories: OpenFactorySummary[]): void {
     this._availableFactories.set(factories);
-    if (factories.length > 0 && !this._selectedFactoryId()) {
-      this._selectedFactoryId.set(factories[0].id);
+    const currentId = this._selectedFactoryId();
+    if (factories.length > 0 && (!currentId || !factories.some((f) => f.id === currentId))) {
+      this.setSelectedFactoryId(factories[0].id);
     }
   }
 

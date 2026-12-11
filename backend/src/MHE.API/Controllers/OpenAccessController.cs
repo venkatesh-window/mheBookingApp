@@ -48,7 +48,7 @@ public sealed class OpenAccessController : ControllerBase
             .ToListAsync(ct);
 
         var factories = rawFactories
-            .OrderBy(f => int.TryParse(f.Code, out var num) ? num : int.MaxValue)
+            .OrderBy(f => FactoryOrderKey(f.Code))
             .ThenBy(f => f.Code, StringComparer.OrdinalIgnoreCase)
             .ThenBy(f => f.CreatedAt)
             .Select(f => new OpenFactoryOptionDto(
@@ -89,7 +89,9 @@ public sealed class OpenAccessController : ControllerBase
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Include(a => a.MheType)
-                .Where(a => activeFactoryIds.Contains(a.FactoryId) && a.MheType.IsActive)
+                .Where(a => activeFactoryIds.Contains(a.FactoryId)
+                    && a.MheType.IsActive
+                    && a.OperationalStatus != MheOperationalStatus.Retired)
                 .OrderBy(a => a.AssetNumber)
                 .Select(a => new
                 {
@@ -366,6 +368,16 @@ public sealed class OpenAccessController : ControllerBase
             asset.MheType.Code,
             asset.MheType.Name));
     }
+
+    private static int FactoryOrderKey(string code) => code.ToUpperInvariant() switch
+    {
+        "PT" => 1,
+        "RI" => 2,
+        "CI" => 3,
+        "SFO" => 4,
+        "OTHERS" => 5,
+        _ => 10
+    };
 }
 
 public sealed record OpenBootstrapDto(
