@@ -1,5 +1,6 @@
 using MHE.Application.Common;
 using MHE.Application.DTOs;
+using MHE.Application.Modules.Routing;
 using MHE.Domain.Entities;
 using MHE.Domain.Enums;
 
@@ -29,11 +30,16 @@ public interface IProvisioningRepository
 public sealed class FactoryQueryService
 {
     private readonly IFactoryRepository _factories;
+    private readonly IFactoryRoadGraphRepository _roadGraph;
     private readonly ICurrentFactoryContext _context;
 
-    public FactoryQueryService(IFactoryRepository factories, ICurrentFactoryContext context)
+    public FactoryQueryService(
+        IFactoryRepository factories,
+        IFactoryRoadGraphRepository roadGraph,
+        ICurrentFactoryContext context)
     {
         _factories = factories;
+        _roadGraph = roadGraph;
         _context = context;
     }
 
@@ -113,6 +119,35 @@ public sealed class FactoryQueryService
                 x.LocalY,
                 x.IsPickupAllowed,
                 x.IsDropAllowed))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<FactoryRoadSegmentDto>> GetRoadsAsync(CancellationToken ct = default)
+    {
+        if (!_context.HasFactoryScope)
+            throw new AppDomainException("UNAUTHORIZED_CONTEXT", "Valid factory context is required.", 401);
+
+        var graph = await _roadGraph.GetFactoryGraphAsync(_context.FactoryId, ct);
+        return graph.Edges
+            .Where(e => e.RoadStatus == RoadStatus.Open
+                && !e.IsRestrictedZone
+                && (e.RoadType == RoadType.MainAisle || e.RoadType == RoadType.CrossAisle)
+                && graph.Nodes.ContainsKey(e.StartNodeId)
+                && graph.Nodes.ContainsKey(e.EndNodeId))
+            .OrderBy(e => e.EdgeCode, StringComparer.OrdinalIgnoreCase)
+            .Select(e =>
+            {
+                var start = graph.Nodes[e.StartNodeId];
+                var end = graph.Nodes[e.EndNodeId];
+                return new FactoryRoadSegmentDto(
+                    e.Id,
+                    e.EdgeCode,
+                    e.RoadType.ToSnakeUpper(),
+                    start.Latitude,
+                    start.Longitude,
+                    end.Latitude,
+                    end.Longitude);
+            })
             .ToList();
     }
 }

@@ -9,6 +9,7 @@ import {
   DriverLocationHistoryItem,
   FactoryContext,
   FactoryLocation,
+  FactoryRoadSegment,
   MheTypeSummary,
   PilotFeedbackItem,
   CreatePilotFeedbackRequest,
@@ -49,6 +50,10 @@ export class UserPortalApiService {
     if (search && search.trim()) params = params.set('search', search.trim());
     if (role) params = params.set('role', role);
     return this.http.get<FactoryLocation[]>(`${this.baseUrl}/factory/locations`, { params });
+  }
+
+  getFactoryRoads(): Observable<FactoryRoadSegment[]> {
+    return this.http.get<FactoryRoadSegment[]>(`${this.baseUrl}/factory/roads`);
   }
 
   getMheTypes(): Observable<MheTypeSummary[]> {

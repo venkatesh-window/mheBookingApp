@@ -12,7 +12,7 @@ import {
   ViewEncapsulation
 } from '@angular/core';
 import * as L from 'leaflet';
-import { FactoryLocation, RouteSummary, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
+import { FactoryLocation, FactoryRoadSegment, RouteSummary, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
 
 @Component({
   selector: 'app-factory-map',
@@ -227,6 +227,7 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input() centerLon = 0;
   @Input() geofenceRadiusMeters = 1000;
   @Input() locations: FactoryLocation[] = [];
+  @Input() roads: FactoryRoadSegment[] = [];
   @Input() pickup: { latitude: number; longitude: number; label: string } | null = null;
   @Input() drop: { latitude: number; longitude: number; label: string } | null = null;
   @Input() driverPosition: { latitude: number; longitude: number } | null = null;
@@ -298,7 +299,8 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
       changes['centerLat'] ||
       changes['centerLon'] ||
       changes['geofenceRadiusMeters'] ||
-      changes['locations']
+      changes['locations'] ||
+      changes['roads']
     );
     if (staticChanged) {
       const recenter = Boolean(changes['centerLat'] || changes['centerLon'] || changes['locations']);
@@ -350,6 +352,22 @@ export class FactoryMapComponent implements AfterViewInit, OnChanges, OnDestroy 
         fillColor: '#64748b',
         fillOpacity: 0.02
       }).addTo(this.staticLayer);
+    }
+
+    for (const seg of this.roads) {
+      L.polyline(
+        [
+          [seg.startLatitude, seg.startLongitude],
+          [seg.endLatitude, seg.endLongitude]
+        ],
+        {
+          color: '#64748b',
+          weight: 4,
+          opacity: 0.5,
+          lineCap: 'round',
+          interactive: false
+        }
+      ).addTo(this.staticLayer);
     }
 
     const locPoints: L.LatLngTuple[] = [];

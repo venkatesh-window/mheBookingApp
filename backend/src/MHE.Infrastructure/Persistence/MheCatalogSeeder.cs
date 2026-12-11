@@ -517,21 +517,22 @@ public static class MheCatalogSeeder
             .ToListAsync(ct))
             .ToDictionary(n => n.NodeCode, StringComparer.OrdinalIgnoreCase);
 
+        var expectedNodeCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nodeDirty = false;
-        var placeNodes = new List<FactoryRoadNode>(PlaceSpecs.Length);
-        foreach (var ps in PlaceSpecs)
+
+        FactoryRoadNode UpsertNode(string nodeCode, string name, RoadNodeType nodeType, double nodeLat, double nodeLon)
         {
-            var nodeCode = $"F{factory.Code}-RN-{ps.Suffix}";
+            expectedNodeCodes.Add(nodeCode);
             if (!existingNodes.TryGetValue(nodeCode, out var node))
             {
                 node = new FactoryRoadNode
                 {
                     FactoryId = factory.Id,
                     NodeCode = nodeCode,
-                    Name = ps.Name,
-                    NodeType = RoadNodeType.StationEntry,
-                    Latitude = ps.Latitude,
-                    Longitude = ps.Longitude,
+                    Name = name,
+                    NodeType = nodeType,
+                    Latitude = nodeLat,
+                    Longitude = nodeLon,
                     IsRestrictedZone = false,
                     IsActive = true
                 };
@@ -539,71 +540,58 @@ public static class MheCatalogSeeder
                 existingNodes[nodeCode] = node;
                 nodeDirty = true;
             }
-            else if (!string.Equals(node.Name, ps.Name, StringComparison.Ordinal)
-                || Math.Abs(node.Latitude - ps.Latitude) > 0.000001
-                || Math.Abs(node.Longitude - ps.Longitude) > 0.000001
+            else if (!string.Equals(node.Name, name, StringComparison.Ordinal)
+                || node.NodeType != nodeType
+                || Math.Abs(node.Latitude - nodeLat) > 0.000001
+                || Math.Abs(node.Longitude - nodeLon) > 0.000001
                 || !node.IsActive
                 || node.IsRestrictedZone)
             {
-                node.Name = ps.Name;
-                node.Latitude = ps.Latitude;
-                node.Longitude = ps.Longitude;
+                node.Name = name;
+                node.NodeType = nodeType;
+                node.Latitude = nodeLat;
+                node.Longitude = nodeLon;
                 node.IsActive = true;
                 node.IsRestrictedZone = false;
                 nodeDirty = true;
             }
-            placeNodes.Add(node);
+            return node;
         }
+
+        var placeNodes = new List<FactoryRoadNode>(PlaceSpecs.Length);
+        foreach (var ps in PlaceSpecs)
+        {
+            placeNodes.Add(UpsertNode($"F{factory.Code}-RN-{ps.Suffix}", ps.Name, RoadNodeType.StationEntry, ps.Latitude, ps.Longitude));
+        }
+
+        var roadNodePolylines = new Dictionary<string, List<FactoryRoadNode>>(StringComparer.OrdinalIgnoreCase);
+        var allRoadNodes = new List<FactoryRoadNode>(120);
+        foreach (var road in PlantRoadNetworkCatalog.Roads)
+        {
+            var pts = new List<FactoryRoadNode>(road.Points.Count);
+            for (var pIdx = 0; pIdx < road.Points.Count; pIdx++)
+            {
+                var pt = road.Points[pIdx];
+                var nodeCode = $"F{factory.Code}-RN-{road.RoadId}-{pIdx + 1:D2}";
+                var rNode = UpsertNode(nodeCode, $"{road.Name} #{pIdx + 1}", RoadNodeType.Intersection, pt.Latitude, pt.Longitude);
+                pts.Add(rNode);
+                allRoadNodes.Add(rNode);
+            }
+            roadNodePolylines[road.RoadId] = pts;
+        }
+
+        foreach (var kv in existingNodes)
+        {
+            if (!expectedNodeCodes.Contains(kv.Key) && kv.Value.IsActive)
+            {
+                kv.Value.IsActive = false;
+                nodeDirty = true;
+            }
+        }
+
         if (nodeDirty)
         {
             await db.SaveChangesAsync(ct);
-        }
-
-        // Build k=4 nearest-neighbor graph + Prim MST across all 46 coordinates for natural connected paths
-        var desiredPairs = new HashSet<(int A, int B)>();
-        for (var i = 0; i < placeNodes.Count; i++)
-        {
-            var neighbors = Enumerable.Range(0, placeNodes.Count)
-                .Where(j => j != i)
-                .OrderBy(j => GeoMath.HaversineMeters(
-                    placeNodes[i].Latitude, placeNodes[i].Longitude,
-                    placeNodes[j].Latitude, placeNodes[j].Longitude))
-                .Take(4);
-            foreach (var j in neighbors)
-            {
-                desiredPairs.Add(i < j ? (i, j) : (j, i));
-            }
-        }
-
-        if (placeNodes.Count > 1)
-        {
-            var inMst = new bool[placeNodes.Count];
-            inMst[0] = true;
-            for (var step = 1; step < placeNodes.Count; step++)
-            {
-                var bestDist = double.MaxValue;
-                var bestU = 0;
-                var bestV = 0;
-                for (var u = 0; u < placeNodes.Count; u++)
-                {
-                    if (!inMst[u]) continue;
-                    for (var v = 0; v < placeNodes.Count; v++)
-                    {
-                        if (inMst[v]) continue;
-                        var d = GeoMath.HaversineMeters(
-                            placeNodes[u].Latitude, placeNodes[u].Longitude,
-                            placeNodes[v].Latitude, placeNodes[v].Longitude);
-                        if (d < bestDist)
-                        {
-                            bestDist = d;
-                            bestU = u;
-                            bestV = v;
-                        }
-                    }
-                }
-                inMst[bestV] = true;
-                desiredPairs.Add(bestU < bestV ? (bestU, bestV) : (bestV, bestU));
-            }
         }
 
         var existingEdgeList = await db.FactoryRoadEdges
@@ -612,59 +600,97 @@ public static class MheCatalogSeeder
             .ToListAsync(ct);
         var existingEdgeMap = existingEdgeList.ToDictionary(e => e.EdgeCode, StringComparer.OrdinalIgnoreCase);
 
-        var expectedEdgeCodes = desiredPairs
-            .Select(p => $"F{factory.Code}-RE-{PlaceSpecs[p.A].Suffix}-{PlaceSpecs[p.B].Suffix}")
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
+        var expectedEdgeCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var edgeDirty = false;
-        foreach (var (aIdx, bIdx) in desiredPairs)
+
+        void UpsertOpenUnrestrictedEdge(string edgeCode, FactoryRoadNode a, FactoryRoadNode b, RoadType roadType)
         {
-            var a = placeNodes[aIdx];
-            var b = placeNodes[bIdx];
-            var edgeCode = $"F{factory.Code}-RE-{PlaceSpecs[aIdx].Suffix}-{PlaceSpecs[bIdx].Suffix}";
-            var dist = Math.Max(10.0, GeoMath.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude));
+            if (a.Id == b.Id) return;
+            expectedEdgeCodes.Add(edgeCode);
+            var dist = Math.Max(0.5, GeoMath.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude));
 
             if (existingEdgeMap.TryGetValue(edgeCode, out var existingEdge))
             {
                 if (existingEdge.StartNodeId != a.Id
                     || existingEdge.EndNodeId != b.Id
-                    || Math.Abs(existingEdge.DistanceMeters - dist) > 0.5
+                    || Math.Abs(existingEdge.DistanceMeters - dist) > 0.25
+                    || existingEdge.RoadType != roadType
+                    || existingEdge.IsOneWay
                     || existingEdge.RoadStatus != RoadStatus.Open
-                    || existingEdge.IsRestrictedZone)
+                    || existingEdge.IsRestrictedZone
+                    || existingEdge.AllowedMheTypeCodesJson is not null)
                 {
                     existingEdge.StartNodeId = a.Id;
                     existingEdge.EndNodeId = b.Id;
                     existingEdge.DistanceMeters = dist;
+                    existingEdge.RoadType = roadType;
+                    existingEdge.IsOneWay = false;
                     existingEdge.RoadStatus = RoadStatus.Open;
                     existingEdge.IsRestrictedZone = false;
+                    existingEdge.AllowedMheTypeCodesJson = null;
+                    existingEdge.SpeedLimitMps = 4.0;
                     edgeDirty = true;
                 }
             }
             else
             {
-                db.FactoryRoadEdges.Add(new FactoryRoadEdge
+                var created = new FactoryRoadEdge
                 {
                     FactoryId = factory.Id,
                     StartNodeId = a.Id,
                     EndNodeId = b.Id,
                     EdgeCode = edgeCode,
                     DistanceMeters = dist,
-                    RoadType = RoadType.MainAisle,
+                    RoadType = roadType,
                     IsOneWay = false,
                     RoadStatus = RoadStatus.Open,
                     IsRestrictedZone = false,
+                    AllowedMheTypeCodesJson = null,
                     SpeedLimitMps = 4.0
-                });
+                };
+                db.FactoryRoadEdges.Add(created);
+                existingEdgeMap[edgeCode] = created;
                 edgeDirty = true;
             }
         }
 
-        var obsoleteSeededPrefixA = $"F{factory.Code}-RE-LOOP-";
-        var obsoleteSeededPrefixB = $"F{factory.Code}-RE-HUB-";
+        // 1. Real plant roads R01-R09 (all bidirectional, open, no truck zone restrictions)
+        foreach (var road in PlantRoadNetworkCatalog.Roads)
+        {
+            var pts = roadNodePolylines[road.RoadId];
+            for (var sIdx = 0; sIdx + 1 < pts.Count; sIdx++)
+            {
+                UpsertOpenUnrestrictedEdge(
+                    $"F{factory.Code}-RE-{road.RoadId}-S{sIdx + 1:D2}",
+                    pts[sIdx],
+                    pts[sIdx + 1],
+                    RoadType.MainAisle);
+            }
+        }
+
+        // 2. Road-to-road intersection connectors
+        for (var jIdx = 0; jIdx < PlantRoadNetworkCatalog.Junctions.Length; jIdx++)
+        {
+            var j = PlantRoadNetworkCatalog.Junctions[jIdx];
+            var nodeA = roadNodePolylines[j.RoadA][j.PointIndexA];
+            var nodeB = roadNodePolylines[j.RoadB][j.PointIndexB];
+            UpsertOpenUnrestrictedEdge($"F{factory.Code}-RE-J-{jIdx + 1:D2}", nodeA, nodeB, RoadType.CrossAisle);
+        }
+
+        // 3. Connect each of the 46 station bays to its single nearest point on R01-R09 (degree-1 spur: zero building shortcuts)
+        for (var pIdx = 0; pIdx < placeNodes.Count; pIdx++)
+        {
+            var stNode = placeNodes[pIdx];
+            var nearestRoadNode = allRoadNodes
+                .OrderBy(rn => GeoMath.HaversineMeters(stNode.Latitude, stNode.Longitude, rn.Latitude, rn.Longitude))
+                .First();
+            UpsertOpenUnrestrictedEdge($"F{factory.Code}-RE-ST-{PlaceSpecs[pIdx].Suffix}", stNode, nearestRoadNode, RoadType.DockApron);
+        }
+
+        var seededEdgePrefix = $"F{factory.Code}-RE-";
         var obsoleteEdges = existingEdgeList
             .Where(e => !expectedEdgeCodes.Contains(e.EdgeCode)
-                && (e.EdgeCode.StartsWith(obsoleteSeededPrefixA, StringComparison.OrdinalIgnoreCase)
-                    || e.EdgeCode.StartsWith(obsoleteSeededPrefixB, StringComparison.OrdinalIgnoreCase)))
+                && e.EdgeCode.StartsWith(seededEdgePrefix, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         if (obsoleteEdges.Count > 0)

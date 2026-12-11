@@ -9,6 +9,7 @@ import {
   DriverActiveBooking,
   DriverFactoryLocation,
   DriverLocationUpdated,
+  DriverRoadSegment,
   PickupVerificationStatusChangedEvent,
   RouteDeviationDetectedEvent,
   RouteDetails,
@@ -120,6 +121,7 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
               [pickup]="b.pickup"
               [drop]="b.drop"
               [locations]="factoryLocations()"
+              [roads]="factoryRoads()"
               [driverLatitude]="liveLat()"
               [driverLongitude]="liveLon()"
               [headingDegrees]="liveHeadingDeg()"
@@ -317,6 +319,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
 
   readonly booking = signal<DriverActiveBooking | null>(null);
   readonly factoryLocations = signal<DriverFactoryLocation[]>([]);
+  readonly factoryRoads = signal<DriverRoadSegment[]>([]);
   readonly activeRoute = signal<RouteSummary | null>(null);
   readonly latestSnapshot = signal<TrackingSnapshot | null>(null);
   readonly latestTelemetry = signal<DriverLocationUpdated | null>(null);
@@ -360,6 +363,10 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
     void this.offlineQueue.refreshCount();
     this.api.getFactoryLocations?.()?.subscribe({
       next: (locs) => this.factoryLocations.set(locs),
+      error: () => undefined
+    });
+    this.api.getFactoryRoads?.()?.subscribe({
+      next: (roads) => this.factoryRoads.set(roads),
       error: () => undefined
     });
     this.loadTrip();

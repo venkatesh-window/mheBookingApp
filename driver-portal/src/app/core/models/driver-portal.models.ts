@@ -15,6 +15,16 @@ export interface DriverFactoryLocation {
   isDropAllowed: boolean;
 }
 
+export interface DriverRoadSegment {
+  id: string;
+  edgeCode: string;
+  roadType: string;
+  startLatitude: number;
+  startLongitude: number;
+  endLatitude: number;
+  endLongitude: number;
+}
+
 export interface BookingLocation {
   role: 'PICKUP' | 'DROP';
   factoryLocationId?: string | null;

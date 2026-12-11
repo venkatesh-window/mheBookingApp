@@ -62,6 +62,7 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
       'getBooking',
       'getAvailableVehicles',
       'getFactoryLocations',
+      'getFactoryRoads',
       'cancelBooking',
       'retryBooking'
     ]);
@@ -78,6 +79,17 @@ describe('DispatchSearchComponent (Uber/Rapido Search UI)', () => {
         longitude: 79.903448,
         isPickupAllowed: true,
         isDropAllowed: true
+      }
+    ]));
+    apiSpy.getFactoryRoads.and.returnValue(of([
+      {
+        id: 'road-1',
+        edgeCode: 'FPT-RE-R01-S01',
+        roadType: 'MAIN_AISLE',
+        startLatitude: 13.09375,
+        startLongitude: 79.907552,
+        endLatitude: 13.093761,
+        endLongitude: 79.906844
       }
     ]));
     apiSpy.cancelBooking.and.returnValue(of({ ...sampleSearching, status: 'CANCELLED' }));

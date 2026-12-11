@@ -11,6 +11,7 @@ import {
   DeliveryCompletionPendingEvent,
   DriverLocationUpdated,
   FactoryLocation,
+  FactoryRoadSegment,
   PickupVerificationStatusChangedEvent,
   RouteDeviationDetectedEvent,
   RouteSummary,
@@ -68,6 +69,7 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
               [centerLon]="b.pickup.longitude"
               [geofenceRadiusMeters]="store.factory()?.geofenceRadiusMeters ?? 1500"
               [locations]="factoryLocations()"
+              [roads]="factoryRoads()"
               [pickup]="b.pickup"
               [drop]="b.drop"
               [driverPosition]="driverCoords()"
@@ -435,6 +437,7 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
   readonly loading = signal(true);
   readonly booking = signal<BookingResponse | null>(null);
   readonly factoryLocations = signal<FactoryLocation[]>([]);
+  readonly factoryRoads = signal<FactoryRoadSegment[]>([]);
   readonly activeRoute = signal<RouteSummary | null>(null);
   readonly driverCoords = signal<{ latitude: number; longitude: number } | null>(null);
   readonly driverHeadingDeg = signal<number | null>(null);
@@ -487,6 +490,10 @@ export class LiveTrackingComponent implements OnInit, OnDestroy {
 
     this.api.getFactoryLocations?.()?.subscribe({
       next: (locs) => this.factoryLocations.set(locs),
+      error: () => undefined
+    });
+    this.api.getFactoryRoads?.()?.subscribe({
+      next: (roads) => this.factoryRoads.set(roads),
       error: () => undefined
     });
     this.fetchBookingAndTracking(id);

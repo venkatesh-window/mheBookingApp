@@ -91,6 +91,7 @@ describe('ActiveTripComponent (Phase 5)', () => {
     apiSpy = jasmine.createSpyObj<DriverPortalApiService>('DriverPortalApiService', [
       'getProfile',
       'getFactoryLocations',
+      'getFactoryRoads',
       'getBookingForTrip',
       'getTrackingLatest',
       'recalculateRoute',
@@ -113,6 +114,17 @@ describe('ActiveTripComponent (Phase 5)', () => {
         longitude: 79.903978,
         isPickupAllowed: true,
         isDropAllowed: true
+      }
+    ]));
+    apiSpy.getFactoryRoads.and.returnValue(of([
+      {
+        id: 'road-1',
+        edgeCode: 'FPT-RE-R01-S01',
+        roadType: 'MAIN_AISLE',
+        startLatitude: 13.09375,
+        startLongitude: 79.907552,
+        endLatitude: 13.093761,
+        endLongitude: 79.906844
       }
     ]));
     apiSpy.getProfile.and.returnValue(of({
@@ -212,6 +224,7 @@ describe('ActiveTripComponent (Phase 5)', () => {
     expect(mapComp.hasDriverMarkerInstance).toBeTrue();
     expect(mapComp.currentDriverMarkerLatLng?.lat).toBeCloseTo(22.0, 4);
     expect(mapComp.locations().length).toBe(1);
+    expect(mapComp.roads().length).toBe(1);
 
     bufferedCountSig.set(3);
     fixture.detectChanges();

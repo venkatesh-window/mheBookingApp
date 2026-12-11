@@ -11,7 +11,7 @@ import {
   input
 } from '@angular/core';
 import * as L from 'leaflet';
-import { BookingLocation, DriverFactoryLocation, RouteSummary } from '../../core/models/driver-portal.models';
+import { BookingLocation, DriverFactoryLocation, DriverRoadSegment, RouteSummary } from '../../core/models/driver-portal.models';
 
 @Component({
   selector: 'app-driver-map',
@@ -111,6 +111,7 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   readonly pickup = input<BookingLocation | null>(null);
   readonly drop = input<BookingLocation | null>(null);
   readonly locations = input<DriverFactoryLocation[]>([]);
+  readonly roads = input<DriverRoadSegment[]>([]);
   readonly driverLatitude = input<number | null>(null);
   readonly driverLongitude = input<number | null>(null);
   readonly headingDegrees = input<number | null>(null);
@@ -118,6 +119,7 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   readonly targetGeofenceRadiusMeters = input<number>(20);
 
   private map: L.Map | null = null;
+  private readonly roadsLayer = L.layerGroup();
   private readonly locationsLayer = L.layerGroup();
   private readonly endpointsLayer = L.layerGroup();
   private readonly routeLayer = L.layerGroup();
@@ -145,10 +147,12 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(this.map);
 
+    this.roadsLayer.addTo(this.map);
     this.locationsLayer.addTo(this.map);
     this.routeLayer.addTo(this.map);
     this.endpointsLayer.addTo(this.map);
 
+    this.renderFactoryRoads();
     this.renderFactoryLocations();
     this.renderEndpointLayers();
     this.renderRouteLayer(true);
@@ -159,6 +163,9 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if (!this.map) return;
 
+    if (changes['roads']) {
+      this.renderFactoryRoads();
+    }
     if (changes['locations']) {
       this.renderFactoryLocations();
     }
@@ -188,6 +195,26 @@ export class DriverMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     const p = this.pickup();
     if (p) return [p.latitude, p.longitude];
     return [13.09715, 79.90455];
+  }
+
+  private renderFactoryRoads(): void {
+    if (!this.map) return;
+    this.roadsLayer.clearLayers();
+    for (const seg of this.roads()) {
+      L.polyline(
+        [
+          [seg.startLatitude, seg.startLongitude],
+          [seg.endLatitude, seg.endLongitude]
+        ],
+        {
+          color: '#64748b',
+          weight: 4,
+          opacity: 0.5,
+          lineCap: 'round',
+          interactive: false
+        }
+      ).addTo(this.roadsLayer);
+    }
   }
 
   private renderFactoryLocations(): void {

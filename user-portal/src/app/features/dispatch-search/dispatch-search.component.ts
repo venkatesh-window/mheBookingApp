@@ -3,7 +3,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { UserPortalApiService } from '../../core/api/user-portal-api.service';
 import { FactoryContextStore } from '../../core/auth/factory-context.store';
-import { BookingResponse, FactoryLocation, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
+import { BookingResponse, FactoryLocation, FactoryRoadSegment, SearchingAvailableVehicle } from '../../core/models/user-portal.models';
 import { UserSignalRService } from '../../core/realtime/user-signalr.service';
 import { FactoryMapComponent } from '../../shared/components/factory-map.component';
 import { IndustrialIconComponent } from '../../shared/components/industrial-icon.component';
@@ -67,6 +67,7 @@ import { IndustrialIconComponent } from '../../shared/components/industrial-icon
               [centerLon]="b.pickup.longitude"
               [geofenceRadiusMeters]="store.factory()?.geofenceRadiusMeters ?? 5000"
               [locations]="factoryLocations()"
+              [roads]="factoryRoads()"
               [pickup]="b.pickup"
               [drop]="b.drop"
               [availableVehicles]="availableVehicles()"
@@ -379,6 +380,7 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
   readonly booking = signal<BookingResponse | null>(null);
   readonly availableVehicles = signal<SearchingAvailableVehicle[]>([]);
   readonly factoryLocations = signal<FactoryLocation[]>([]);
+  readonly factoryRoads = signal<FactoryRoadSegment[]>([]);
   readonly currentRadius = signal(100);
 
   ngOnInit(): void {
@@ -391,6 +393,10 @@ export class DispatchSearchComponent implements OnInit, OnDestroy {
 
     this.api.getFactoryLocations?.()?.subscribe({
       next: (locs) => this.factoryLocations.set(locs),
+      error: () => undefined
+    });
+    this.api.getFactoryRoads?.()?.subscribe({
+      next: (roads) => this.factoryRoads.set(roads),
       error: () => undefined
     });
     this.loadBooking(id);

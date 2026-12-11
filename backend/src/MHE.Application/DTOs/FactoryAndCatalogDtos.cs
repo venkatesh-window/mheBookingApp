@@ -52,6 +52,15 @@ public sealed record FactoryLocationDto(
     bool IsPickupAllowed,
     bool IsDropAllowed);
 
+public sealed record FactoryRoadSegmentDto(
+    Guid Id,
+    string EdgeCode,
+    string RoadType,
+    double StartLatitude,
+    double StartLongitude,
+    double EndLatitude,
+    double EndLongitude);
+
 public sealed record MheTypeSummaryDto(
     Guid Id,
     string Code,

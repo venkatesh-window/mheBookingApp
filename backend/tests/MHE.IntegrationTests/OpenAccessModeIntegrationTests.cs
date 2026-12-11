@@ -4,7 +4,10 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MHE.API.Controllers;
+using MHE.Application.Common;
 using MHE.Application.DTOs;
+using MHE.Domain.Enums;
+using MHE.Domain.Routing;
 using MHE.Infrastructure.Persistence;
 
 namespace MHE.IntegrationTests;
@@ -263,6 +266,39 @@ public sealed class OpenAccessModeIntegrationTests
                 Assert.Equal(20.0, cfg.PickupGeofenceRadiusMeters);
                 Assert.Equal(20.0, cfg.DeliveryGeofenceRadiusMeters);
             });
+
+            var ptId = await db.Factories.Where(f => f.Code == "PT").Select(f => f.Id).FirstAsync();
+            var graphRepo = scope.ServiceProvider.GetRequiredService<IFactoryRoadGraphRepository>();
+            graphRepo.InvalidateCache(ptId);
+            var routing = scope.ServiceProvider.GetRequiredService<IRoutingService>();
+            var ptEdges = await db.FactoryRoadEdges.IgnoreQueryFilters().Where(e => e.FactoryId == ptId && e.RoadStatus == RoadStatus.Open).ToListAsync();
+            // 91 segments (R01..R09) + 17 junctions + 46 station spurs = 154 open unrestricted two-way edges
+            Assert.Equal(154, ptEdges.Count);
+            Assert.All(ptEdges, e =>
+            {
+                Assert.False(e.IsOneWay);
+                Assert.False(e.IsRestrictedZone);
+                Assert.Null(e.AllowedMheTypeCodesJson);
+            });
+
+            // Verify A* routes across ALL 46 locations including reverse one-way + NO TRUCK ZONE segments (R02 & R04)
+            var ptLocs = await db.FactoryLocations.IgnoreQueryFilters().Where(l => l.FactoryId == ptId && l.IsActive).ToListAsync();
+            var ptWh = ptLocs.First(l => l.Name == "PT Warehouse");
+            foreach (var src in ptLocs.Where(l => l.Id != ptWh.Id))
+            {
+                var r = await routing.CalculateRouteAsync(
+                    new RouteRequest(ptId, src.Latitude, src.Longitude, ptWh.Latitude, ptWh.Longitude, "FORKLIFT"),
+                    RouteLegType.LegToDestination);
+                Assert.True(r.IsSuccess, $"Expected valid A* route from {src.Name} to PT Warehouse, got {r.Error?.Message}");
+            }
+
+            var scrapYd = ptLocs.First(l => l.Name == "SCRAP YD");
+            var ilcWest = ptLocs.First(l => l.Name == "ILC H2K (West)");
+            var revR04 = await routing.CalculateRouteAsync(
+                new RouteRequest(ptId, scrapYd.Latitude, scrapYd.Longitude, ilcWest.Latitude, ilcWest.Longitude, "TOW_TRUCK"),
+                RouteLegType.LegToDestination);
+            Assert.True(revR04.IsSuccess);
+            Assert.InRange(revR04.Value.TotalDistanceMeters, 150, 350);
         }
 
         using var client = api.CreateClient();
@@ -311,9 +347,19 @@ public sealed class OpenAccessModeIntegrationTests
         riLocsReq.Headers.Add("X-Factory-Id", facRi.Id.ToString());
         var riLocs = await (await client.SendAsync(riLocsReq)).Content.ReadFromJsonAsync<List<FactoryLocationDto>>(JsonOpts);
         Assert.Equal(46, riLocs!.Count);
-        var riPickup = riLocs.First(l => l.Name == "PT YD");
-        Assert.Equal(pickup.Latitude, riPickup.Latitude, 6);
-        Assert.Equal(pickup.Longitude, riPickup.Longitude, 6);
+        var riPickup = riLocs.First(l => l.Name == "Bay-7");
+        Assert.Equal(bay7.Latitude, riPickup.Latitude, 6);
+        Assert.Equal(bay7.Longitude, riPickup.Longitude, 6);
+
+        // 2a-bis. User/Driver Portals can fetch R01..R09 road polylines and validate reverse + no-truck-zone A* routing
+        using var roadsReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/factory/roads");
+        roadsReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        roadsReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+        var roadsResp = await client.SendAsync(roadsReq);
+        Assert.Equal(HttpStatusCode.OK, roadsResp.StatusCode);
+        var roadsJson = await roadsResp.Content.ReadAsStringAsync();
+        Assert.Contains("FPT-RE-R01-S01", roadsJson);
+        Assert.Contains("FPT-RE-R09-S01", roadsJson);
 
         var schedStartRi = DateTimeOffset.UtcNow.AddHours(4);
         using var riAvailReq = new HttpRequestMessage(

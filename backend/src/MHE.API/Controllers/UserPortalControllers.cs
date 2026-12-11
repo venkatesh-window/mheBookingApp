@@ -33,6 +33,10 @@ public sealed class FactoryController : ControllerBase
         [FromQuery] string? role,
         CancellationToken ct) =>
         Ok(await _service.GetLocationsAsync(search, role, ct));
+
+    [HttpGet("roads")]
+    public async Task<ActionResult<IReadOnlyList<FactoryRoadSegmentDto>>> GetRoads(CancellationToken ct) =>
+        Ok(await _service.GetRoadsAsync(ct));
 }
 
 [ApiController]

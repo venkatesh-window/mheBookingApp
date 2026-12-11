@@ -69,6 +69,16 @@ export interface FactoryLocation {
   isDropAllowed: boolean;
 }
 
+export interface FactoryRoadSegment {
+  id: string;
+  edgeCode: string;
+  roadType: string;
+  startLatitude: number;
+  startLongitude: number;
+  endLatitude: number;
+  endLongitude: number;
+}
+
 export interface MheTypeSummary {
   id: string;
   code: string;
