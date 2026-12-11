@@ -327,6 +327,9 @@ describe('ActiveTripComponent (Phase 5)', () => {
       processingMode: 'KALMAN_HMM_VITERBI'
     });
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('KALMAN_HMM_VITERBI');
+    const text = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(text).toContain('KALMAN_HMM_VITERBI');
+    expect(text).not.toContain('Send Sample Point');
+    expect(text).not.toContain('Manual Yard GPS Sample');
   });
 });

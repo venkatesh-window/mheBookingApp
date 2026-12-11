@@ -175,6 +175,7 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
               </div>
 
               <div class="telemetry-readout">
+                <div><span>Tracker Mode:</span> <code>{{ hasInCampusRealGps ? 'Hardware / Browser GPS' : 'Auto-Simulated Route GPS' }}</code></div>
                 <div><span>Position:</span> <code>{{ coordsLabel() }}</code></div>
                 <div><span>Speed / Heading:</span> <code>{{ speedHeadingLabel() }}</code></div>
                 <div><span>Accuracy:</span> <code>{{ liveAccuracy() != null ? (liveAccuracy() | number:'1.0-1') + ' m' : '-' }}</code></div>
@@ -183,46 +184,19 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                 }
               </div>
 
-              <div class="gps-actions">
-                @if (gpsWatchStatus() !== 'ACTIVE') {
-                  <button type="button" class="btn btn-primary" (click)="startGpsWatch()">
-                    <app-driver-icon name="navigation" [size]="16" />
-                    <span>Start Browser GPS Watch</span>
+              @if (offlineQueue.bufferedCount() > 0) {
+                <div class="gps-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    [disabled]="!store.browserOnline() || offlineQueue.syncing()"
+                    (click)="flushOfflineQueue()"
+                  >
+                    <app-driver-icon name="refresh" [size]="16" />
+                    <span>Sync Queued ({{ offlineQueue.bufferedCount() }})</span>
                   </button>
-                } @else {
-                  <button type="button" class="btn btn-secondary" (click)="stopGpsWatch()">
-                    Stop GPS Watch
-                  </button>
-                }
-
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  [disabled]="offlineQueue.bufferedCount() === 0 || !store.browserOnline() || offlineQueue.syncing()"
-                  (click)="flushOfflineQueue()"
-                >
-                  <app-driver-icon name="refresh" [size]="16" />
-                  <span>Sync Queued ({{ offlineQueue.bufferedCount() }})</span>
-                </button>
-              </div>
-
-              <div class="manual-gps">
-                <span class="field-label">Manual Yard GPS Sample (QA / Field Override)</span>
-                <div class="coord-inputs">
-                  <label>
-                    <span>Latitude</span>
-                    <input type="number" step="0.00001" [(ngModel)]="pingLat" />
-                  </label>
-                  <label>
-                    <span>Longitude</span>
-                    <input type="number" step="0.00001" [(ngModel)]="pingLon" />
-                  </label>
                 </div>
-                <button type="button" class="btn btn-secondary" (click)="sendTelemetryPing()">
-                  <app-driver-icon name="send" [size]="16" />
-                  <span>Send Sample Point</span>
-                </button>
-              </div>
+              }
 
               @if (offlineQueue.lastSyncMessage()) {
                 <p class="muted">{{ offlineQueue.lastSyncMessage() }}</p>
@@ -520,6 +494,8 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
   private bookingId = '';
   private geoWatchId: number | null = null;
   private otpTickTimer: ReturnType<typeof setInterval> | null = null;
+  private simTickTimer: ReturnType<typeof setInterval> | null = null;
+  hasInCampusRealGps = false;
   private readonly subs = new Subscription();
 
   ngOnInit(): void {
@@ -640,10 +616,14 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
     );
 
     this.otpTickTimer = setInterval(() => this.refreshOtpTimer(), 1000);
+    this.simTickTimer = setInterval(() => {
+      void this.stepSimulatedRouteGps();
+    }, 2500);
   }
 
   ngOnDestroy(): void {
     if (this.otpTickTimer) clearInterval(this.otpTickTimer);
+    if (this.simTickTimer) clearInterval(this.simTickTimer);
     this.stopGpsWatch();
     this.subs.unsubscribe();
   }
@@ -740,6 +720,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
           }
         }
 
+        this.hasInCampusRealGps = true;
         this.gpsWatchStatus.set('ACTIVE');
         this.liveLat.set(lat);
         this.liveLon.set(lon);
@@ -817,6 +798,88 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
         ? 'Offline mode active — GPS point stored in IndexedDB queue.'
         : 'GPS telemetry sample transmitted to backend.'
     );
+  }
+
+  private async stepSimulatedRouteGps(): Promise<void> {
+    if (this.hasInCampusRealGps || !this.store.browserOnline()) return;
+    const b = this.booking();
+    if (!b) return;
+
+    const toDest = b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION';
+    const toPickup = b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP';
+    if (!toPickup && !toDest) return;
+
+    const target = toDest ? b.drop : b.pickup;
+    const poly = this.activeRoute()?.isAvailable && (this.activeRoute()?.polyline?.length ?? 0) >= 2
+      ? this.activeRoute()!.polyline
+      : null;
+
+    let curLat = this.liveLat() ?? (poly ? poly[0][0] : (toDest ? b.pickup.latitude : b.pickup.latitude - 0.0008));
+    let curLon = this.liveLon() ?? (poly ? poly[0][1] : (toDest ? b.pickup.longitude : b.pickup.longitude - 0.0008));
+
+    // Snap target waypoint smoothly along A* polyline vertices toward destination
+    let wpLat = target.latitude;
+    let wpLon = target.longitude;
+    if (poly) {
+      let bestIdx = 0;
+      let bestDist = Number.MAX_VALUE;
+      for (let i = 0; i < poly.length; i++) {
+        const d = this.haversineMeters(curLat, curLon, poly[i][0], poly[i][1]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      const nextIdx = bestDist < 12 && bestIdx + 1 < poly.length ? bestIdx + 1 : Math.min(bestIdx + 1, poly.length - 1);
+      wpLat = poly[nextIdx][0];
+      wpLon = poly[nextIdx][1];
+      if (bestIdx === poly.length - 1 && bestDist < 8) {
+        wpLat = target.latitude;
+        wpLon = target.longitude;
+      }
+    }
+
+    const rem = this.haversineMeters(curLat, curLon, wpLat, wpLon);
+    const stepMeters = 10.0;
+    let nextLat = wpLat;
+    let nextLon = wpLon;
+    let speed = 3.5;
+
+    if (rem > stepMeters) {
+      const ratio = stepMeters / rem;
+      nextLat = curLat + (wpLat - curLat) * ratio;
+      nextLon = curLon + (wpLon - curLon) * ratio;
+    } else if (this.haversineMeters(curLat, curLon, target.latitude, target.longitude) <= 8) {
+      speed = 0.0;
+    }
+
+    const dLat = nextLat - curLat;
+    const dLon = (nextLon - curLon) * Math.cos((curLat * Math.PI) / 180);
+    const heading = dLat === 0 && dLon === 0
+      ? (this.liveHeadingDeg() ?? 0)
+      : ((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360;
+
+    const nowIso = new Date().toISOString();
+    this.gpsWatchStatus.set('ACTIVE');
+    this.liveLat.set(nextLat);
+    this.liveLon.set(nextLon);
+    this.liveAccuracy.set(4);
+    this.liveSpeedMps.set(speed);
+    this.liveHeadingDeg.set(Math.round(heading));
+    this.lastGpsTimestampIso.set(nowIso);
+    this.pingLat = nextLat;
+    this.pingLon = nextLon;
+
+    await this.offlineQueue.sendOrBufferGps({
+      pointId: crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      bookingId: this.bookingId,
+      latitude: nextLat,
+      longitude: nextLon,
+      accuracyMeters: 4,
+      speedMps: speed,
+      headingDeg: Math.round(heading),
+      clientTimestampUtc: nowIso
+    });
   }
 
   recalculateActiveRoute(): void {

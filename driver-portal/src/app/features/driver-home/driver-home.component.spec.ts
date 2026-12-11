@@ -149,4 +149,15 @@ describe('DriverHomeComponent', () => {
     expect(apiSpy.acceptBooking).toHaveBeenCalledWith(sampleOffer.bookingId);
     expect(router.navigate).toHaveBeenCalledWith(['/trip', sampleOffer.bookingId]);
   });
+
+  it('keeps home screen simple without manual GPS ping inputs and preserves core sections', () => {
+    const text = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(text).toContain('Provisioned Operator');
+    expect(text).toContain('Test Operator One');
+    expect(text).toContain('Incoming Booking Requests');
+    expect(text).toContain('Recent Assignments');
+    expect(text).toContain('Report Yard / App Feedback');
+    expect(text).not.toContain('Send GPS Ping');
+    expect(text).not.toContain('Allow Browser GPS');
+  });
 });
