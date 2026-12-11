@@ -1,3 +1,5 @@
+import { EquipmentAttributes } from '../auth/driver-context.store';
+
 export type DriverAvailabilityStatus = 'AVAILABLE' | 'ON_TRIP' | 'ON_BREAK' | 'OFFLINE';
 
 export interface BookingLocation {
@@ -192,6 +194,7 @@ export interface DriverProfile {
     capacityKg: number;
     operationalStatus: string;
     availabilityStatus: string;
+    attributes?: EquipmentAttributes | null;
   } | null;
   activeBooking?: DriverActiveBooking | null;
   recentAssignments: DriverBookingSummary[];

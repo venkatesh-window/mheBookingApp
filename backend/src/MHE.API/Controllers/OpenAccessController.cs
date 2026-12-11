@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +89,7 @@ public sealed class OpenAccessController : ControllerBase
             : await _db.MheAssets
                 .IgnoreQueryFilters()
                 .AsNoTracking()
+                .Include(a => a.Factory)
                 .Include(a => a.MheType)
                 .Where(a => activeFactoryIds.Contains(a.FactoryId)
                     && a.MheType.IsActive
@@ -97,10 +99,14 @@ public sealed class OpenAccessController : ControllerBase
                 {
                     a.Id,
                     a.FactoryId,
+                    FactoryCode = a.Factory.Code,
+                    FactoryName = a.Factory.Name,
                     a.MheTypeId,
                     MheTypeCode = a.MheType.Code,
                     MheTypeName = a.MheType.Name,
                     a.AssetNumber,
+                    a.CapacityKg,
+                    a.AttributesJson,
                     a.OperationalStatus,
                     a.AvailabilityStatus,
                     a.CurrentBookingId
@@ -119,7 +125,11 @@ public sealed class OpenAccessController : ControllerBase
                 a.AssetNumber,
                 a.OperationalStatus.ToSnakeUpper(),
                 a.AvailabilityStatus.ToSnakeUpper(),
-                a.CurrentBookingId))
+                a.CurrentBookingId,
+                a.FactoryCode,
+                a.FactoryName,
+                a.CapacityKg,
+                ParseAttributes(a.AttributesJson)))
             .ToList();
 
         var drivers = new List<OpenDriverOptionDto>();
@@ -163,36 +173,53 @@ public sealed class OpenAccessController : ControllerBase
             return NotFound();
         }
 
-        if (request.FactoryId == Guid.Empty)
+        Factory? factory = null;
+        if (request.FactoryId.HasValue && request.FactoryId.Value != Guid.Empty)
         {
-            throw new AppDomainException("FACTORY_REQUIRED", "Select a factory before proceeding.", 400);
+            factory = await _db.Factories
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(f => f.Id == request.FactoryId.Value && f.IsActive, ct)
+                ?? throw new AppDomainException("FACTORY_NOT_FOUND", "Selected factory was not found.", 404);
         }
-
-        var factory = await _db.Factories
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(f => f.Id == request.FactoryId && f.IsActive, ct)
-            ?? throw new AppDomainException("FACTORY_NOT_FOUND", "Selected factory was not found.", 404);
 
         MheAsset? asset = null;
         if (request.MheAssetId.HasValue && request.MheAssetId.Value != Guid.Empty)
         {
             asset = await _db.MheAssets
                 .IgnoreQueryFilters()
+                .Include(a => a.Factory)
                 .Include(a => a.MheType)
-                .FirstOrDefaultAsync(a => a.Id == request.MheAssetId.Value && a.FactoryId == factory.Id, ct);
+                .FirstOrDefaultAsync(a =>
+                    a.Id == request.MheAssetId.Value
+                    && (factory == null || a.FactoryId == factory.Id), ct);
         }
         else if (!string.IsNullOrWhiteSpace(request.MheNumber))
         {
             var num = request.MheNumber.Trim();
             asset = await _db.MheAssets
                 .IgnoreQueryFilters()
+                .Include(a => a.Factory)
                 .Include(a => a.MheType)
-                .FirstOrDefaultAsync(a => a.FactoryId == factory.Id && a.AssetNumber == num, ct);
+                .FirstOrDefaultAsync(a =>
+                    a.AssetNumber == num
+                    && a.OperationalStatus != MheOperationalStatus.Retired
+                    && (factory == null || a.FactoryId == factory.Id), ct);
         }
 
         if (asset is null)
         {
-            throw new AppDomainException("MHE_NOT_IN_FACTORY", "Selected MHE number does not belong to the chosen factory.", 404);
+            throw new AppDomainException(
+                factory is not null ? "MHE_NOT_IN_FACTORY" : "MHE_NOT_FOUND",
+                factory is not null
+                    ? "Selected MHE number does not belong to the chosen factory."
+                    : "Selected MHE number was not found.",
+                404);
+        }
+
+        factory ??= asset.Factory;
+        if (!factory.IsActive)
+        {
+            throw new AppDomainException("FACTORY_NOT_ACTIVE", "The factory owning this MHE equipment is not active.", 404);
         }
 
         if (request.MheTypeId.HasValue && request.MheTypeId.Value != Guid.Empty && asset.MheTypeId != request.MheTypeId.Value)
@@ -366,7 +393,24 @@ public sealed class OpenAccessController : ControllerBase
             asset.AssetNumber,
             asset.MheTypeId,
             asset.MheType.Code,
-            asset.MheType.Name));
+            asset.MheType.Name,
+            asset.CapacityKg,
+            ParseAttributes(asset.AttributesJson)));
+    }
+
+    private static readonly JsonSerializerOptions AttrJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static OpenMheAttributesDto? ParseAttributes(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<OpenMheAttributesDto>(json, AttrJsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static int FactoryOrderKey(string code) => code.ToUpperInvariant() switch
@@ -408,6 +452,22 @@ public sealed record OpenMheTypeOptionDto(
     string Name,
     string IconKey);
 
+public sealed record OpenMheAttributesDto(
+    string? AssignedTo,
+    string? Supervisor,
+    string? Bay,
+    string? DeviceImei,
+    string? YearMf,
+    string? MovingType,
+    string? Make,
+    string? MachineModel,
+    string? CapacityName,
+    string? Vsm,
+    string? Nomenclature,
+    string? InTime,
+    string? OutTime,
+    string? LastUpdatedTime);
+
 public sealed record OpenMheAssetOptionDto(
     Guid Id,
     Guid FactoryId,
@@ -417,11 +477,15 @@ public sealed record OpenMheAssetOptionDto(
     string AssetNumber,
     string OperationalStatus,
     string AvailabilityStatus,
-    Guid? CurrentBookingId);
+    Guid? CurrentBookingId,
+    string FactoryCode = "",
+    string FactoryName = "",
+    decimal CapacityKg = 0m,
+    OpenMheAttributesDto? Attributes = null);
 
 public sealed record OpenDriverCheckInRequestDto(
-    Guid FactoryId,
-    Guid? MheAssetId,
+    Guid? FactoryId = null,
+    Guid? MheAssetId = null,
     string? MheNumber = null,
     Guid? MheTypeId = null,
     double? Latitude = null,
@@ -438,4 +502,6 @@ public sealed record OpenDriverCheckInResponseDto(
     string MheNumber,
     Guid MheTypeId,
     string MheTypeCode,
-    string MheTypeName);
+    string MheTypeName,
+    decimal CapacityKg = 0m,
+    OpenMheAttributesDto? Attributes = null);

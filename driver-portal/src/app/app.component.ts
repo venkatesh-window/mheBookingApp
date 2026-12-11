@@ -31,12 +31,12 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
               @if (store.profile(); as p) {
                 <span class="meta-pill">{{ p.availabilityStatus }}</span>
               }
-              <button type="button" class="clear-btn" (click)="changeEquipment()">Change Factory / MHE</button>
+              <button type="button" class="clear-btn" (click)="changeEquipment()">Change MHE</button>
             } @else if (store.profile()) {
               <span class="meta-pill">{{ store.profile()!.factoryName }}</span>
               <span class="meta-pill accent">{{ store.profile()!.driverCode }} · {{ store.profile()!.availabilityStatus }}</span>
             } @else if (!store.authRequired()) {
-              <span class="meta-pill">Select Factory &amp; MHE</span>
+              <span class="meta-pill">Select MHE Equipment</span>
             } @else if (store.isProvisioned()) {
               <span class="meta-pill">Device Context Loaded</span>
             } @else {
@@ -89,11 +89,11 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
             </form>
           </section>
         } @else if (!store.authRequired() && !store.hasActiveShiftSelection()) {
-          <section class="cat-card setup-panel" aria-label="Select Factory and MHE Equipment">
+          <section class="cat-card setup-panel" aria-label="Select MHE Equipment">
             <div class="setup-head">
               <div>
-                <h1>Select Factory &amp; Equipment</h1>
-                <p>Choose your factory, equipment type, and MHE asset number, then click Proceed to start shift dispatch.</p>
+                <h1>Select MHE Equipment</h1>
+                <p>Choose your MHE number to automatically load its factory, equipment type, and configuration.</p>
               </div>
               <button type="button" class="btn btn-secondary btn-compact" (click)="loadCatalog()" [disabled]="loadingCatalog()">
                 Refresh
@@ -108,95 +108,106 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
             }
 
             @if (loadingCatalog()) {
-              <p class="muted">Loading factories and MHE inventory...</p>
-            } @else if (store.availableFactories().length === 0) {
+              <p class="muted">Loading plant MHE fleet...</p>
+            } @else if (store.availableMheAssets().length === 0) {
               <div class="empty-catalog">
-                <p>No active factories or MHE records found in backend yet.</p>
+                <p class="muted">No active MHE equipment records found in backend yet.</p>
               </div>
             } @else {
               <div class="step-block">
-                <span class="step-label">1. Select Factory</span>
-                <div class="pill-grid">
-                  @for (fac of store.availableFactories(); track fac.id) {
-                    <button
-                      type="button"
-                      class="choice-card"
-                      [class.is-selected]="draftFactoryId() === fac.id"
-                      (click)="chooseFactory(fac.id)">
-                      <strong>{{ fac.name }}</strong>
-                      <small>{{ factoryAssetCount(fac.id) }} units</small>
-                    </button>
-                  }
-                </div>
-              </div>
-
-              @if (factoryMheTypes().length > 0) {
-                <div class="step-block">
-                  <span class="step-label">2. Filter by MHE Type</span>
-                  <div class="type-pills" role="group" aria-label="MHE Type Filter">
-                    <button
-                      type="button"
-                      class="filter-pill"
-                      [class.is-active]="!draftMheTypeId()"
-                      (click)="chooseMheType('')">
-                      All Types ({{ factoryAssetsAll().length }})
-                    </button>
-                    @for (mt of factoryMheTypes(); track mt.id) {
-                      <button
-                        type="button"
-                        class="filter-pill"
-                        [class.is-active]="draftMheTypeId() === mt.id"
-                        (click)="chooseMheType(mt.id)">
-                        {{ mt.name }}
-                      </button>
-                    }
-                  </div>
-                </div>
-              }
-
-              <div class="step-block">
                 <div class="mhe-head-row">
-                  <span class="step-label">3. Select MHE Number ({{ filteredAssets().length }} units)</span>
+                  <label class="step-label" for="mheNumberSelect">
+                    Select MHE Number ({{ filteredAssets().length }} / {{ store.availableMheAssets().length }} units)
+                  </label>
                   <input
                     type="search"
                     class="search-input"
-                    placeholder="Search Equip # (e.g. 8784 or WK15661)"
+                    placeholder="Filter MHE # (e.g. 8784 or WK15661)"
                     [ngModel]="assetSearch()"
                     (ngModelChange)="assetSearch.set($event)" />
                 </div>
 
-                @if (filteredAssets().length === 0) {
-                  <p class="muted">No matching MHE numbers in this factory.</p>
-                } @else {
-                  <div class="asset-grid">
-                    @for (asset of filteredAssets(); track asset.id) {
-                      <button
-                        type="button"
-                        class="asset-card"
-                        [class.is-selected]="draftAssetId() === asset.id"
-                        [class.in-use]="!!asset.currentBookingId"
-                        (click)="chooseAsset(asset)">
-                        <div class="asset-num">#{{ asset.assetNumber }}</div>
-                        <div class="asset-type">{{ asset.mheTypeName }}</div>
-                        <span class="asset-state">{{ asset.currentBookingId ? 'IN USE' : asset.availabilityStatus }}</span>
-                      </button>
-                    }
-                  </div>
-                }
+                <select
+                  id="mheNumberSelect"
+                  class="mhe-select"
+                  [ngModel]="draftAssetId()"
+                  (ngModelChange)="selectAssetById($event)">
+                  <option value="" disabled>Select MHE Number...</option>
+                  @for (asset of filteredAssets(); track asset.id) {
+                    <option [value]="asset.id">
+                      {{ asset.assetNumber }}{{ asset.currentBookingId ? ' (IN USE)' : '' }}
+                    </option>
+                  }
+                </select>
               </div>
+
+              @if (selectedAsset(); as asset) {
+                <div class="config-card" aria-label="Fetched MHE Configuration">
+                  <div class="config-head">
+                    <div>
+                      <span class="step-label">Fetched Equipment Configuration</span>
+                      <div class="config-title">#{{ asset.assetNumber }}</div>
+                    </div>
+                    <span class="meta-pill accent">{{ assetFactoryName(asset) }} · {{ asset.mheTypeName }}</span>
+                  </div>
+
+                  <dl class="config-grid">
+                    <div>
+                      <dt>Factory</dt>
+                      <dd>{{ assetFactoryName(asset) }}</dd>
+                    </div>
+                    <div>
+                      <dt>MHE Type</dt>
+                      <dd>{{ asset.mheTypeName }}</dd>
+                    </div>
+                    <div>
+                      <dt>Capacity</dt>
+                      <dd>{{ asset.attributes?.capacityName || (asset.capacityKg ? asset.capacityKg + ' kg' : '-') }}</dd>
+                    </div>
+                    <div>
+                      <dt>Make / Model</dt>
+                      <dd>{{ formatMakeModel(asset) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Moving Type</dt>
+                      <dd>{{ asset.attributes?.movingType || '-' }}{{ asset.attributes?.yearMf ? ' · ' + asset.attributes?.yearMf : '' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Bay / VSM</dt>
+                      <dd>{{ asset.attributes?.bay || '-' }}{{ asset.attributes?.vsm ? ' (' + asset.attributes?.vsm + ')' : '' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Assigned Operator</dt>
+                      <dd>{{ asset.attributes?.assignedTo || ('Operator ' + asset.assetNumber) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Supervisor</dt>
+                      <dd>{{ asset.attributes?.supervisor || '-' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Device IMEI</dt>
+                      <dd class="mono">{{ asset.attributes?.deviceImei || '-' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Shift Window</dt>
+                      <dd>{{ asset.attributes?.inTime && asset.attributes?.outTime ? (asset.attributes?.inTime + ' – ' + asset.attributes?.outTime) : '-' }}</dd>
+                    </div>
+                  </dl>
+                </div>
+              }
 
               <div class="setup-footer">
                 <div class="summary-txt">
-                  @if (selectedSummary(); as sum) {
-                    <span>Selected: <strong>{{ sum.factoryName }}</strong> · <strong>{{ sum.mheTypeName }}</strong> · <strong>MHE #{{ sum.assetNumber }}</strong></span>
+                  @if (selectedAsset(); as sum) {
+                    <span>Ready: <strong>#{{ sum.assetNumber }}</strong> · <strong>{{ assetFactoryName(sum) }}</strong> · <strong>{{ sum.mheTypeName }}</strong></span>
                   } @else {
-                    <span class="muted">Select a Factory and MHE Number above to continue.</span>
+                    <span class="muted">Select an MHE Number above to load factory and configuration details.</span>
                   }
                 </div>
                 <button
                   type="button"
                   class="btn btn-primary proceed-btn"
-                  [disabled]="!draftFactoryId() || !draftAssetId() || checkingIn()"
+                  [disabled]="!draftAssetId() || checkingIn()"
                   (click)="proceedNext()">
                   {{ checkingIn() ? 'Starting Shift...' : 'Proceed / Next ->' }}
                 </button>
@@ -217,27 +228,27 @@ import { DriverIconComponent } from './shared/components/driver-icon.component';
     .brand-mark { width: 38px; height: 38px; border-radius: var(--radius-sm); background: var(--accent-primary); color: var(--ink-on-accent); display: grid; place-items: center; }
     .brand-text { display: grid; line-height: 1.2; strong { font-size: 16px; } small { font-size: 12px; color: #c7d0db; } }
     .context-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .meta-pill { padding: 4px 10px; border-radius: 999px; background: var(--bg-header-elevated); border: 1px solid #334254; font-size: 12px; font-weight: 600; &.accent { border-color: var(--accent-primary); color: var(--accent-primary); } &.warn { border-color: #c28b00; color: #ffd670; } }
+    .meta-pill { padding: 4px 10px; border-radius: 999px; background: var(--bg-header-elevated); border: 1px solid #334254; font-size: 12px; font-weight: 600; color: var(--ink-inverse); &.accent { border-color: var(--accent-primary); color: var(--accent-primary); } &.warn { border-color: #c28b00; color: #ffd670; } }
     .clear-btn { background: transparent; border: 1px solid #48586c; color: var(--ink-inverse); border-radius: var(--radius-sm); padding: 5px 10px; font-size: 12px; cursor: pointer; }
     .main-wrap { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; align-content: start; }
     .context-alert { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--status-danger-bg); border: 1px solid #f3c1bd; color: var(--status-danger); font-size: 14px; }
-    .provisioning-panel, .setup-panel { max-width: 820px; width: 100%; margin: 16px auto; padding: 20px; display: grid; gap: 18px; }
+    .provisioning-panel, .setup-panel { max-width: 780px; width: 100%; margin: 16px auto; padding: 20px; display: grid; gap: 18px; }
     .prov-header, .setup-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; h1 { margin: 0 0 6px; font-size: 20px; } p { margin: 0; font-size: 14px; color: var(--ink-secondary); } }
-    .prov-form { display: grid; gap: 10px; label { font-size: 13px; font-weight: 700; } textarea { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 12px; } }
+    .prov-form, .step-block { display: grid; gap: 10px; }
+    .prov-form label, .step-label { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-secondary); }
+    .prov-form textarea { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 12px; }
     .prov-actions { display: flex; justify-content: flex-end; }
-    .step-block { display: grid; gap: 10px; }
-    .step-label { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-secondary); }
-    .pill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-    .choice-card { padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); text-align: left; display: grid; gap: 3px; cursor: pointer; small { color: var(--ink-muted); font-size: 12px; } &.is-selected { border: 2px solid var(--ink-primary); background: #fff8dc; } }
-    .type-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-    .filter-pill { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg-surface); font-size: 13px; font-weight: 600; cursor: pointer; &.is-active { background: var(--ink-primary); border-color: var(--ink-primary); color: #ffffff; } }
     .mhe-head-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .search-input { padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); font-size: 13px; min-width: 210px; }
-    .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
-    .asset-card { padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); display: grid; gap: 4px; text-align: left; cursor: pointer; &.is-selected { border: 2px solid var(--ink-primary); background: #fff8dc; } &.in-use { opacity: 0.6; } }
-    .asset-num { font-family: var(--font-mono); font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
-    .asset-type { font-size: 12px; color: var(--ink-secondary); font-weight: 600; }
-    .asset-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--ink-muted); }
+    .search-input, .mhe-select { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-surface); font-size: 14px; color: var(--ink-primary); }
+    .search-input { width: auto; min-width: 230px; padding: 7px 10px; font-size: 13px; }
+    .mhe-select { font-weight: 700; min-height: 46px; }
+    .config-card { padding: 16px; border-radius: var(--radius-sm); background: #fffcf2; border: 1px solid #e2bc54; display: grid; gap: 12px; }
+    .config-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .config-title { font-family: var(--font-mono); font-size: 20px; font-weight: 800; color: var(--ink-primary); }
+    .config-grid { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 16px; }
+    .config-grid dt { font-size: 11px; text-transform: uppercase; color: var(--ink-muted); font-weight: 700; }
+    .config-grid dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-primary); overflow-wrap: anywhere; }
+    .mono { font-family: var(--font-mono); }
     .setup-footer { padding-top: 12px; border-top: 1px solid var(--border-hairline); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .summary-txt { font-size: 14px; }
     .proceed-btn { min-width: 180px; }
@@ -253,46 +264,27 @@ export class AppComponent implements OnInit {
   readonly loadingCatalog = signal(false);
   readonly checkingIn = signal(false);
   readonly checkInError = signal<string | null>(null);
-  readonly draftFactoryId = signal('');
-  readonly draftMheTypeId = signal('');
   readonly draftAssetId = signal('');
   readonly assetSearch = signal('');
   tokenDraft = '';
 
-  readonly factoryMheTypes = computed(() => {
-    const fid = this.draftFactoryId();
-    return this.store.availableMheTypes().filter((t) => t.factoryId === fid);
-  });
-
-  readonly factoryAssetsAll = computed(() => {
-    const fid = this.draftFactoryId();
-    return this.store.availableMheAssets().filter((a) => a.factoryId === fid);
-  });
-
   readonly filteredAssets = computed(() => {
-    const fid = this.draftFactoryId();
-    const tid = this.draftMheTypeId();
     const q = this.assetSearch().trim().toLowerCase();
     return this.store.availableMheAssets().filter((a) => {
-      if (a.factoryId !== fid) return false;
-      if (tid && a.mheTypeId !== tid) return false;
-      if (q && !a.assetNumber.toLowerCase().includes(q) && !a.mheTypeName.toLowerCase().includes(q)) return false;
-      return true;
+      if (!q) return true;
+      return (
+        a.assetNumber.toLowerCase().includes(q)
+        || a.mheTypeName.toLowerCase().includes(q)
+        || (a.factoryName ?? '').toLowerCase().includes(q)
+        || (a.attributes?.assignedTo ?? '').toLowerCase().includes(q)
+      );
     });
   });
 
-  readonly selectedSummary = computed(() => {
-    const fid = this.draftFactoryId();
+  readonly selectedAsset = computed(() => {
     const aid = this.draftAssetId();
-    if (!fid || !aid) return null;
-    const fac = this.store.availableFactories().find((f) => f.id === fid);
-    const asset = this.store.availableMheAssets().find((a) => a.id === aid && a.factoryId === fid);
-    if (!fac || !asset) return null;
-    return {
-      factoryName: fac.name,
-      mheTypeName: asset.mheTypeName,
-      assetNumber: asset.assetNumber
-    };
+    if (!aid) return null;
+    return this.store.availableMheAssets().find((a) => a.id === aid) ?? null;
   });
 
   ngOnInit(): void {
@@ -307,11 +299,9 @@ export class AppComponent implements OnInit {
     this.api.getOpenBootstrap().subscribe({
       next: (boot) => {
         this.store.setOpenCatalog(boot.factories, boot.drivers, boot.mheTypes ?? [], boot.mheAssets ?? []);
-        const currentDraft = this.draftFactoryId();
-        if (boot.factories.length > 0 && (!currentDraft || !boot.factories.some((f) => f.id === currentDraft))) {
-          const fallback = this.store.selectedFactoryId();
-          const validFallback = boot.factories.some((f) => f.id === fallback) ? fallback : boot.factories[0].id;
-          this.draftFactoryId.set(validFallback);
+        const current = this.draftAssetId();
+        if (current && !(boot.mheAssets ?? []).some((a) => a.id === current)) {
+          this.draftAssetId.set('');
         }
         this.loadingCatalog.set(false);
       },
@@ -322,43 +312,33 @@ export class AppComponent implements OnInit {
     });
   }
 
-  factoryAssetCount(factoryId: string): number {
-    return this.store.availableMheAssets().filter((a) => a.factoryId === factoryId).length;
-  }
-
-  chooseFactory(factoryId: string): void {
-    this.draftFactoryId.set(factoryId);
-    this.draftMheTypeId.set('');
-    this.draftAssetId.set('');
-    this.assetSearch.set('');
+  selectAssetById(assetId: string): void {
+    this.draftAssetId.set(assetId);
     this.checkInError.set(null);
   }
 
-  chooseMheType(mheTypeId: string): void {
-    this.draftMheTypeId.set(mheTypeId);
-    const current = this.store.availableMheAssets().find((a) => a.id === this.draftAssetId());
-    if (current && mheTypeId && current.mheTypeId !== mheTypeId) {
-      this.draftAssetId.set('');
-    }
+  assetFactoryName(asset: OpenMheAssetSummary): string {
+    if (asset.factoryName) return asset.factoryName;
+    return this.store.availableFactories().find((f) => f.id === asset.factoryId)?.name ?? 'Factory';
   }
 
-  chooseAsset(asset: OpenMheAssetSummary): void {
-    this.draftAssetId.set(asset.id);
-    this.draftMheTypeId.set(asset.mheTypeId);
-    this.checkInError.set(null);
+  formatMakeModel(asset: OpenMheAssetSummary): string {
+    const parts = [asset.attributes?.make, asset.attributes?.machineModel]
+      .map((x) => (x ?? '').trim())
+      .filter((x) => x.length > 0);
+    return parts.length > 0 ? parts.join(' ') : '-';
   }
 
   proceedNext(): void {
-    const factoryId = this.draftFactoryId();
-    const mheAssetId = this.draftAssetId();
-    if (!factoryId || !mheAssetId) return;
+    const asset = this.selectedAsset();
+    if (!asset) return;
 
     this.checkingIn.set(true);
     this.checkInError.set(null);
     this.api.openDriverCheckIn({
-      factoryId,
-      mheAssetId,
-      mheTypeId: this.draftMheTypeId() || null
+      factoryId: asset.factoryId,
+      mheAssetId: asset.id,
+      mheTypeId: asset.mheTypeId
     }).subscribe({
       next: (res) => {
         this.checkingIn.set(false);
@@ -373,12 +353,10 @@ export class AppComponent implements OnInit {
   }
 
   async changeEquipment(): Promise<void> {
-    const prevFactory = this.store.selectedFactoryId();
     this.store.clearOpenCheckIn();
     await this.signalR.disconnect();
-    if (prevFactory) this.draftFactoryId.set(prevFactory);
-    this.draftMheTypeId.set('');
     this.draftAssetId.set('');
+    this.assetSearch.set('');
     this.loadCatalog();
   }
 

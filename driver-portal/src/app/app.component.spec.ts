@@ -22,7 +22,7 @@ describe('Driver Portal AppComponent', () => {
     localStorage.clear();
   });
 
-  it('should render Factory & MHE selector without login and filter MHE numbers per selected factory', () => {
+  it('should show single MHE selector, auto-fetch factory/type/config upon selection, and check in', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
 
@@ -39,8 +39,56 @@ describe('Driver Portal AppComponent', () => {
         { id: 't-ri-hr', factoryId: 'f-ri', code: 'HIGH_REACH', name: 'High Reach', iconKey: 'reach-truck' }
       ],
       mheAssets: [
-        { id: 'a-8784', factoryId: 'f-pt', mheTypeId: 't-pt-bopt', mheTypeCode: 'BOPT', mheTypeName: 'BOPT', assetNumber: '8784', operationalStatus: 'OPERATIONAL', availabilityStatus: 'AVAILABLE' },
-        { id: 'a-wk15682', factoryId: 'f-ri', mheTypeId: 't-ri-hr', mheTypeCode: 'HIGH_REACH', mheTypeName: 'High Reach', assetNumber: 'WK15682', operationalStatus: 'OPERATIONAL', availabilityStatus: 'AVAILABLE' }
+        {
+          id: 'a-8784',
+          factoryId: 'f-pt',
+          factoryCode: 'PT',
+          factoryName: 'PT',
+          mheTypeId: 't-pt-bopt',
+          mheTypeCode: 'BOPT',
+          mheTypeName: 'BOPT',
+          assetNumber: '8784',
+          capacityKg: 2000,
+          operationalStatus: 'OPERATIONAL',
+          availabilityStatus: 'AVAILABLE',
+          attributes: {
+            assignedTo: 'Aravinthasamy Ganesan',
+            supervisor: 'Rajkumar Durairaj',
+            bay: 'WH',
+            make: 'Toyota',
+            machineModel: 'LWE2000',
+            capacityName: '2 Ton',
+            movingType: 'Electric',
+            deviceImei: '860848080001234',
+            inTime: '07:45',
+            outTime: '16:15'
+          }
+        },
+        {
+          id: 'a-wk15682',
+          factoryId: 'f-ri',
+          factoryCode: 'RI',
+          factoryName: 'RI',
+          mheTypeId: 't-ri-hr',
+          mheTypeCode: 'HIGH_REACH',
+          mheTypeName: 'High Reach',
+          assetNumber: 'WK15682',
+          capacityKg: 2000,
+          operationalStatus: 'OPERATIONAL',
+          availabilityStatus: 'AVAILABLE',
+          attributes: {
+            assignedTo: 'Dakshinamoorthi Dharuman',
+            supervisor: 'Divakar Nallagungala',
+            bay: 'BAY 2',
+            make: 'Linde',
+            machineModel: 'R20S-BATTERY',
+            capacityName: '2 Ton',
+            movingType: 'Electric',
+            deviceImei: '860848080926174',
+            inTime: '07:45',
+            outTime: '16:15'
+          }
+        }
       ]
     });
     fixture.detectChanges();
@@ -48,27 +96,31 @@ describe('Driver Portal AppComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('input[type="password"]')).toBeNull();
     expect(el.textContent).not.toContain('Driver Device Context Required');
-    expect(el.textContent).toContain('Select Factory & Equipment');
-    expect(el.textContent).toContain('#8784');
-    expect(el.textContent).not.toContain('#WK15682');
+    expect(el.textContent).not.toContain('1. Select Factory');
+    expect(el.textContent).toContain('Select MHE Equipment');
 
-    // Switch to RI and verify WK15682 appears instead of #8784
-    fixture.componentInstance.chooseFactory('f-ri');
-    fixture.detectChanges();
-    expect(el.textContent).toContain('#WK15682');
-    expect(el.textContent).not.toContain('#8784');
+    const selectEl = el.querySelector('#mheNumberSelect') as HTMLSelectElement;
+    expect(selectEl).not.toBeNull();
+    const optTexts = Array.from(selectEl.options).map((o) => o.text.trim());
+    expect(optTexts).toContain('8784');
+    expect(optTexts).toContain('WK15682');
 
-    // Select WK15682 and click Proceed / Next ->
-    const assetBtn = Array.from(el.querySelectorAll('.asset-card')).find((b) => b.textContent?.includes('#WK15682')) as HTMLButtonElement;
-    assetBtn.click();
+    // Selecting WK15682 fetches and displays Factory (RI), Type (High Reach), Make/Model, Operator, Bay, IMEI
+    fixture.componentInstance.selectAssetById('a-wk15682');
     fixture.detectChanges();
+
+    expect(el.textContent).toContain('Fetched Equipment Configuration');
+    expect(el.textContent).toContain('RI');
+    expect(el.textContent).toContain('High Reach');
+    expect(el.textContent).toContain('Dakshinamoorthi Dharuman');
+    expect(el.textContent).toContain('Linde R20S-BATTERY');
+    expect(el.textContent).toContain('860848080926174');
 
     const proceedBtn = el.querySelector('.proceed-btn') as HTMLButtonElement;
     expect(proceedBtn.disabled).toBeFalse();
     proceedBtn.click();
 
     const checkInReq = httpMock.expectOne((r) => r.url.endsWith('/open/driver-checkin'));
-    expect(checkInReq.request.body.factoryId).toBe('f-ri');
     expect(checkInReq.request.body.mheAssetId).toBe('a-wk15682');
     checkInReq.flush({
       factoryId: 'f-ri',

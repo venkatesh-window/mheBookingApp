@@ -35,16 +35,37 @@ export interface OpenMheTypeSummary {
   iconKey: string;
 }
 
+export interface EquipmentAttributes {
+  assignedTo?: string | null;
+  supervisor?: string | null;
+  bay?: string | null;
+  deviceImei?: string | null;
+  yearMf?: string | null;
+  movingType?: string | null;
+  make?: string | null;
+  machineModel?: string | null;
+  capacityName?: string | null;
+  vsm?: string | null;
+  nomenclature?: string | null;
+  inTime?: string | null;
+  outTime?: string | null;
+  lastUpdatedTime?: string | null;
+}
+
 export interface OpenMheAssetSummary {
   id: string;
   factoryId: string;
+  factoryCode?: string;
+  factoryName?: string;
   mheTypeId: string;
   mheTypeCode: string;
   mheTypeName: string;
   assetNumber: string;
+  capacityKg?: number;
   operationalStatus: string;
   availabilityStatus: string;
   currentBookingId?: string | null;
+  attributes?: EquipmentAttributes | null;
 }
 
 export interface CheckedInEquipment {
@@ -59,6 +80,8 @@ export interface CheckedInEquipment {
   mheTypeId: string;
   mheTypeCode: string;
   mheTypeName: string;
+  capacityKg?: number;
+  attributes?: EquipmentAttributes | null;
 }
 
 const CHECKIN_STORAGE_KEY = 'cat_mhe_driver_checkin';

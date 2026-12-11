@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MHE.Application.Common;
 using MHE.Application.DTOs;
 using MHE.Application.Modules.Bookings;
@@ -67,7 +68,8 @@ public sealed class DriverOperationsService
                 asset.MheType.Name,
                 asset.CapacityKg,
                 asset.OperationalStatus.ToSnakeUpper(),
-                asset.AvailabilityStatus.ToSnakeUpper());
+                asset.AvailabilityStatus.ToSnakeUpper(),
+                ParseAssetAttributes(asset.AttributesJson));
         }
 
         BookingResponseDto? activeDto = active is null ? null : Bookings.BookingMapper.ToDriverSafeDto(active);
@@ -153,6 +155,21 @@ public sealed class DriverOperationsService
     {
         EnsureDriverContext(out var factoryId, out var driverId);
         return await _drivers.GetPendingOffersForDriverAsync(factoryId, driverId, _clock.UtcNow, ct);
+    }
+
+    private static readonly JsonSerializerOptions AttrJsonOpts = new(JsonSerializerDefaults.Web);
+
+    private static EquipmentAttributesDto? ParseAssetAttributes(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<EquipmentAttributesDto>(json, AttrJsonOpts);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void EnsureDriverContext(out Guid factoryId, out Guid driverId)

@@ -211,8 +211,16 @@ const REJECT_REASONS = [
                 <div class="asset-summary">
                   <app-driver-icon name="forklift" [size]="20" />
                   <div>
-                    <strong>{{ asset.assetNumber }}</strong> ({{ asset.mheTypeName }})
-                    <div class="muted">{{ asset.capacityKg }} kg · {{ asset.operationalStatus }}</div>
+                    <strong>{{ asset.assetNumber }}</strong> ({{ asset.mheTypeName }} · {{ p.factoryName }})
+                    <div class="muted">
+                      {{ asset.attributes?.capacityName || (asset.capacityKg + ' kg') }}
+                      @if (asset.attributes?.make || asset.attributes?.machineModel) {
+                        · {{ asset.attributes?.make }} {{ asset.attributes?.machineModel }}
+                      }
+                      @if (asset.attributes?.bay) {
+                        · Bay {{ asset.attributes?.bay }}
+                      }
+                    </div>
                   </div>
                 </div>
               } @else {

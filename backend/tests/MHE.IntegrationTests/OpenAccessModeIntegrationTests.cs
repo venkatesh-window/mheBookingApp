@@ -160,6 +160,16 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.Equal(facOthers.Id, asset15664.FactoryId);
         Assert.Equal("Forklift", asset15664.MheTypeName);
 
+        // Verify bootstrap returns rich equipment config directly under each asset
+        Assert.Equal("PT", asset8784.FactoryName);
+        Assert.Equal(2000m, asset8784.CapacityKg);
+        Assert.Equal("Aravinthasamy Ganesan", asset8784.Attributes?.AssignedTo);
+        Assert.Equal("Rajkumar Durairaj", asset8784.Attributes?.Supervisor);
+        Assert.Equal("WH", asset8784.Attributes?.Bay);
+        Assert.Equal("Toyota", asset8784.Attributes?.Make);
+        Assert.Equal("LWE2000", asset8784.Attributes?.MachineModel);
+        Assert.Equal("860848080001234", asset8784.Attributes?.DeviceImei);
+
         var ptTypeNames = boot.MheTypes.Where(t => t.FactoryId == facPt.Id).Select(t => t.Name).ToList();
         Assert.Equal(["BOPT", "Forklift", "Others", "Tow Truck"], ptTypeNames.OrderBy(n => n).ToList());
 
@@ -171,18 +181,19 @@ public sealed class OpenAccessModeIntegrationTests
         });
         Assert.Equal(HttpStatusCode.NotFound, crossCheckIn.StatusCode);
 
-        // Valid PT + 8784 check-in binds real operator OP-8784 (Aravinthasamy Ganesan)
+        // Single MHE check-in without factoryId automatically resolves PT + BOPT + Aravinthasamy Ganesan + config
         var validCheckIn = await client.PostAsJsonAsync("/api/v1/open/driver-checkin", new
         {
-            factoryId = facPt.Id,
-            mheAssetId = asset8784.Id,
-            mheTypeId = asset8784.MheTypeId
+            mheAssetId = asset8784.Id
         });
         Assert.Equal(HttpStatusCode.OK, validCheckIn.StatusCode);
         var checkedIn = await validCheckIn.Content.ReadFromJsonAsync<OpenDriverCheckInResponseDto>(JsonOpts);
-        Assert.Equal("8784", checkedIn!.MheNumber);
+        Assert.Equal(facPt.Id, checkedIn!.FactoryId);
+        Assert.Equal("PT", checkedIn.FactoryName);
+        Assert.Equal("8784", checkedIn.MheNumber);
         Assert.Equal("BOPT", checkedIn.MheTypeName);
         Assert.Equal("Aravinthasamy Ganesan", checkedIn.DisplayName);
+        Assert.Equal("Toyota", checkedIn.Attributes?.Make);
 
         using var drvProfileReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/driver/profile");
         drvProfileReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");

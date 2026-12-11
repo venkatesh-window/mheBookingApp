@@ -61,7 +61,7 @@ export class DriverPortalApiService {
   }
 
   openDriverCheckIn(payload: {
-    factoryId: string;
+    factoryId?: string | null;
     mheAssetId: string;
     mheTypeId?: string | null;
     latitude?: number | null;

@@ -1,5 +1,21 @@
 namespace MHE.Application.DTOs;
 
+public sealed record EquipmentAttributesDto(
+    string? AssignedTo,
+    string? Supervisor,
+    string? Bay,
+    string? DeviceImei,
+    string? YearMf,
+    string? MovingType,
+    string? Make,
+    string? MachineModel,
+    string? CapacityName,
+    string? Vsm,
+    string? Nomenclature,
+    string? InTime,
+    string? OutTime,
+    string? LastUpdatedTime);
+
 public sealed record DriverCheckedOutMheDto(
     Guid AssetId,
     string AssetNumber,
@@ -8,7 +24,8 @@ public sealed record DriverCheckedOutMheDto(
     string MheTypeName,
     decimal CapacityKg,
     string OperationalStatus,
-    string AvailabilityStatus);
+    string AvailabilityStatus,
+    EquipmentAttributesDto? Attributes = null);
 
 public sealed record DriverBookingSummaryDto(
     Guid BookingId,
