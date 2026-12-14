@@ -254,6 +254,7 @@ describe('ActiveTripComponent (Phase 5)', () => {
     };
     spyOnProperty(navigator, 'geolocation', 'get').and.returnValue(mockGeo as unknown as Geolocation);
 
+    fixture.componentInstance.simulationActive.set(false);
     fixture.componentInstance.liveLat.set(null);
     fixture.componentInstance.liveLon.set(null);
     fixture.componentInstance.startGpsWatch();
@@ -374,5 +375,86 @@ describe('ActiveTripComponent (Phase 5)', () => {
     expect(text).not.toContain('Arrived at Drop Location');
     expect(text).not.toContain('Send Sample Point');
     expect(text).not.toContain('Manual Yard GPS Sample');
+  });
+
+  it('simulates MHE traveling vertex-by-vertex along A* LEG_TO_PICKUP and LEG_TO_DESTINATION without Kalman echo backtracking', async () => {
+    const cmp = fixture.componentInstance;
+    const queue = TestBed.inject(OfflineGpsQueueService);
+    const sendSpy = spyOn(queue, 'sendOrBufferGps').and.resolveTo({ buffered: false });
+
+    // Road polyline starting ~54m south of Pickup N3 with intermediate corner
+    cmp.booking.set({ ...sampleBooking, status: 'EN_ROUTE_TO_PICKUP' });
+    cmp.activeRoute.set({
+      legType: 'LEG_TO_PICKUP',
+      totalDistanceMeters: 54,
+      estimatedDurationSeconds: 18,
+      polyline: [
+        [22.0015, 72.0],
+        [22.00175, 72.0001],
+        [22.002, 72.0]
+      ],
+      nodeIds: ['n1', 'n2', 'n3'],
+      isAvailable: true,
+      unavailableReason: null,
+      routeId: 'sim-pickup-route',
+      algorithmIdentifier: 'ASTAR_HAVERSINE_V1',
+      routeStatus: 'VALID'
+    });
+
+    await cmp.stepSimulatedRouteGps();
+    const firstLat = cmp.liveLat()!;
+    expect(firstLat).toBeGreaterThan(22.0015);
+
+    // Server Kalman echo slightly behind simulated vehicle must NOT pull simulation backwards
+    const locSubj = TestBed.inject(DriverSignalRService).driverLocationUpdated$ as Subject<DriverLocationUpdated>;
+    locSubj.next({
+      bookingId,
+      driverId: '44444444-4444-4444-4444-444444444444',
+      latitude: 22.0014,
+      longitude: 72.0,
+      lastUpdatedAtUtc: '2026-12-08T10:01:00Z',
+      isStale: false,
+      connectivityStatus: 'ONLINE'
+    });
+    expect(cmp.liveLat()).toBe(firstLat);
+
+    // Finish pickup leg into 20m Pickup Geofence
+    for (let i = 0; i < 6; i++) {
+      await cmp.stepSimulatedRouteGps();
+    }
+    fixture.detectChanges();
+    expect(cmp.liveLat()).toBeCloseTo(22.002, 4);
+    expect(cmp.simProgressText()).toContain('Simulated MHE inside 20m Pickup Geofence');
+
+    // Switch to LEG_TO_DESTINATION -> simulated MHE resets to Pickup and travels into 20m Drop Geofence
+    cmp.booking.set({ ...sampleBooking, status: 'EN_ROUTE_TO_DESTINATION' });
+    cmp.activeRoute.set({
+      legType: 'LEG_TO_DESTINATION',
+      totalDistanceMeters: 111,
+      estimatedDurationSeconds: 28,
+      polyline: [
+        [22.002, 72.0],
+        [22.0025, 72.0001],
+        [22.003, 72.0]
+      ],
+      nodeIds: ['n3', 'n3b', 'n4'],
+      isAvailable: true,
+      unavailableReason: null,
+      routeId: 'sim-dest-route',
+      algorithmIdentifier: 'ASTAR_HAVERSINE_V1',
+      routeStatus: 'VALID'
+    });
+
+    await cmp.stepSimulatedRouteGps();
+    expect(cmp.liveLat()).toBeGreaterThan(22.002);
+    expect(cmp.liveLat()).toBeLessThan(22.003);
+
+    for (let i = 0; i < 8; i++) {
+      await cmp.stepSimulatedRouteGps();
+    }
+    fixture.detectChanges();
+    expect(cmp.liveLat()).toBeCloseTo(22.003, 4);
+    expect(cmp.simProgressText()).toContain('Simulated MHE inside 20m Drop Geofence');
+    expect(sendSpy).toHaveBeenCalled();
   });
 });

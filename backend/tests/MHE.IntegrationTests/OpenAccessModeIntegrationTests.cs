@@ -466,6 +466,38 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.True(accepted.RouteToPickup.Polyline.Count >= 2);
         Assert.Equal("LEG_TO_PICKUP", accepted.RouteToPickup.LegType);
 
+        // 5b. Simulate driver moving step-by-step along A* RouteToPickup polyline into Pickup and verify live tracking updates
+        foreach (var pt in accepted.RouteToPickup.Polyline)
+        {
+            await Task.Delay(15);
+            using var gpsReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/tracking/location");
+            gpsReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+            gpsReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+            gpsReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+            gpsReq.Content = JsonContent.Create(new
+            {
+                pointId = Guid.NewGuid(),
+                bookingId = created.BookingId,
+                latitude = pt[0],
+                longitude = pt[1],
+                accuracyMeters = 4.0,
+                speedMps = 4.0,
+                headingDeg = 90.0,
+                clientTimestampUtc = DateTimeOffset.UtcNow
+            });
+            var gpsResp = await client.SendAsync(gpsReq);
+            Assert.Equal(HttpStatusCode.OK, gpsResp.StatusCode);
+        }
+
+        using var pickupTrackReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tracking/bookings/{created.BookingId}/latest");
+        pickupTrackReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        pickupTrackReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+        var pickupSnap = await (await client.SendAsync(pickupTrackReq)).Content.ReadFromJsonAsync<TrackingSnapshotDto>(JsonOpts);
+        Assert.NotNull(pickupSnap);
+        Assert.False(pickupSnap!.IsStale);
+        Assert.NotNull(pickupSnap.DriverLatitude);
+        Assert.Equal("LEG_TO_PICKUP", pickupSnap.ActiveRoute?.LegType);
+
         // 6a. Driver 30m outside 20m Pickup Geofence is rejected
         using var farPickupReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/arrive-pickup");
         farPickupReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
@@ -529,6 +561,38 @@ public sealed class OpenAccessModeIntegrationTests
         Assert.True(verified.DestinationRoute!.IsAvailable);
         Assert.Equal("LEG_TO_DESTINATION", verified.DestinationRoute.LegType);
         Assert.True(verified.DestinationRoute.Polyline.Count >= 2);
+
+        // 8b. Simulate driver moving step-by-step along A* LEG_TO_DESTINATION polyline from Pickup to Drop Location
+        foreach (var pt in verified.DestinationRoute.Polyline)
+        {
+            await Task.Delay(15);
+            using var gpsDestReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/tracking/location");
+            gpsDestReq.Headers.Add("X-Portal-Role", "DRIVER_PORTAL");
+            gpsDestReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+            gpsDestReq.Headers.Add("X-Driver-Id", checkIn.DriverId.ToString());
+            gpsDestReq.Content = JsonContent.Create(new
+            {
+                pointId = Guid.NewGuid(),
+                bookingId = created.BookingId,
+                latitude = pt[0],
+                longitude = pt[1],
+                accuracyMeters = 4.0,
+                speedMps = 4.0,
+                headingDeg = 90.0,
+                clientTimestampUtc = DateTimeOffset.UtcNow
+            });
+            var gpsDestResp = await client.SendAsync(gpsDestReq);
+            Assert.Equal(HttpStatusCode.OK, gpsDestResp.StatusCode);
+        }
+
+        using var destTrackReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tracking/bookings/{created.BookingId}/latest");
+        destTrackReq.Headers.Add("X-Portal-Role", "USER_PORTAL");
+        destTrackReq.Headers.Add("X-Factory-Id", facPt.Id.ToString());
+        var destSnap = await (await client.SendAsync(destTrackReq)).Content.ReadFromJsonAsync<TrackingSnapshotDto>(JsonOpts);
+        Assert.NotNull(destSnap);
+        Assert.False(destSnap!.IsStale);
+        Assert.Equal("LEG_TO_DESTINATION", destSnap.ActiveRoute?.LegType);
+        Assert.InRange(destSnap.RemainingDistanceMeters ?? 999, 0, 25);
 
         // 9a. Driver 30m outside 20m Drop Geofence is rejected
         using var farDeliverReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/driver/bookings/{created.BookingId}/deliver");

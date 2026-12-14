@@ -115,7 +115,17 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
                   Shortest Route to Pickup
                 }
               </h3>
-              <span class="geofence-chip">20m Geofence</span>
+              <div class="map-badges">
+                <button
+                  type="button"
+                  class="sim-chip"
+                  [class.on]="simulationActive()"
+                  (click)="toggleSimulationMode()"
+                >
+                  {{ simulationActive() ? 'Test Simulation: ON' : 'Live GPS Mode' }}
+                </button>
+                <span class="geofence-chip">20m Geofence</span>
+              </div>
             </div>
             <app-driver-map
               [pickup]="b.pickup"
@@ -128,6 +138,9 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
               [route]="activeRoute()"
               [targetGeofenceRadiusMeters]="20"
             />
+            @if (simProgressText(); as simTxt) {
+              <div class="sim-foot" role="status">{{ simTxt }}</div>
+            }
             @if (pipelineStatusLabel(); as ppl) {
               <div class="pipeline-foot">
                 <code>{{ ppl }}</code>
@@ -295,7 +308,11 @@ export type GpsWatchStatus = 'IDLE' | 'ACTIVE' | 'PERMISSION_DENIED' | 'UNAVAILA
     }
     .side-stack { display: grid; gap: 16px; }
     .panel-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .map-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sim-chip { padding: 3px 10px; border-radius: 999px; background: var(--bg-canvas); color: var(--ink-secondary); border: 1px solid var(--border-strong); font-size: 11px; font-weight: 700; cursor: pointer; }
+    .sim-chip.on { background: #fff4d6; color: #7a4b00; border-color: #e6c675; }
     .geofence-chip { padding: 3px 9px; border-radius: 999px; background: #e6f4ea; color: #137333; border: 1px solid #b7dfbf; font-size: 11px; font-weight: 700; font-family: var(--font-mono); }
+    .sim-foot { font-size: 12px; font-weight: 600; color: var(--status-info); background: var(--status-info-bg); border: 1px solid #bfd3f8; padding: 7px 10px; border-radius: var(--radius-sm); }
     .pipeline-foot { font-size: 11px; color: var(--ink-muted); font-family: var(--font-mono); }
     .muted { margin: 0; font-size: 13px; color: var(--ink-muted); }
     .otp-entry-box, .phase-actions { display: grid; gap: 10px; }
@@ -320,6 +337,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
   readonly booking = signal<DriverActiveBooking | null>(null);
   readonly factoryLocations = signal<DriverFactoryLocation[]>([]);
   readonly factoryRoads = signal<DriverRoadSegment[]>([]);
+  readonly simulationActive = signal<boolean>(true);
   readonly activeRoute = signal<RouteSummary | null>(null);
   readonly latestSnapshot = signal<TrackingSnapshot | null>(null);
   readonly latestTelemetry = signal<DriverLocationUpdated | null>(null);
@@ -355,6 +373,12 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
   private geoWatchId: number | null = null;
   private otpTickTimer: ReturnType<typeof setInterval> | null = null;
   private simTickTimer: ReturnType<typeof setInterval> | null = null;
+  private simKickTimer: ReturnType<typeof setTimeout> | null = null;
+  private simLat: number | null = null;
+  private simLon: number | null = null;
+  private simRouteKey = '';
+  private simTargetIdx = 1;
+  private simArrivedCounter = 0;
   hasInCampusRealGps = false;
   private readonly subs = new Subscription();
 
@@ -383,7 +407,7 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
 
     if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
       void navigator.permissions.query({ name: 'geolocation' as PermissionName }).then((perm) => {
-        if (perm.state === 'granted' && this.gpsWatchStatus() === 'IDLE') {
+        if (!this.simulationActive() && perm.state === 'granted' && this.gpsWatchStatus() === 'IDLE') {
           this.startGpsWatch();
         }
       }).catch(() => undefined);
@@ -401,9 +425,12 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
       this.signalR.driverLocationUpdated$.subscribe((loc) => {
         if (loc.bookingId !== this.bookingId) return;
         this.latestTelemetry.set(loc);
-        this.liveLat.set(loc.latitude);
-        this.liveLon.set(loc.longitude);
-        if (loc.headingDeg != null) this.liveHeadingDeg.set(loc.headingDeg);
+        // During route simulation for testing, do not let Kalman/HMM server echoes pull the local vehicle backwards
+        if (!this.simulationActive() || this.simLat == null) {
+          this.liveLat.set(loc.latitude);
+          this.liveLon.set(loc.longitude);
+          if (loc.headingDeg != null) this.liveHeadingDeg.set(loc.headingDeg);
+        }
       })
     );
 
@@ -486,14 +513,31 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
     this.otpTickTimer = setInterval(() => this.refreshOtpTimer(), 1000);
     this.simTickTimer = setInterval(() => {
       void this.stepSimulatedRouteGps();
-    }, 2500);
+    }, 1100);
   }
 
   ngOnDestroy(): void {
     if (this.otpTickTimer) clearInterval(this.otpTickTimer);
     if (this.simTickTimer) clearInterval(this.simTickTimer);
+    if (this.simKickTimer) clearTimeout(this.simKickTimer);
     this.stopGpsWatch();
     this.subs.unsubscribe();
+  }
+
+  toggleSimulationMode(): void {
+    const next = !this.simulationActive();
+    this.simulationActive.set(next);
+    if (next) {
+      this.stopWatchHandleOnly();
+      this.hasInCampusRealGps = false;
+      this.gpsWatchStatus.set('ACTIVE');
+      void this.stepSimulatedRouteGps();
+    } else {
+      this.simLat = null;
+      this.simLon = null;
+      this.simRouteKey = '';
+      this.startGpsWatch();
+    }
   }
 
   loadTrip(): void {
@@ -512,6 +556,10 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
           this.activeRoute.set(b.activeRoute);
         }
         this.loading.set(false);
+        if (this.simulationActive()) {
+          if (this.simKickTimer) clearTimeout(this.simKickTimer);
+          this.simKickTimer = setTimeout(() => void this.stepSimulatedRouteGps(), 200);
+        }
         this.api.getTrackingLatest(this.bookingId).subscribe({
           next: (snap) => {
             this.latestSnapshot.set(snap);
@@ -669,8 +717,8 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
     );
   }
 
-  private async stepSimulatedRouteGps(): Promise<void> {
-    if (this.hasInCampusRealGps || !this.store.browserOnline()) return;
+  async stepSimulatedRouteGps(): Promise<void> {
+    if (!this.simulationActive() || !this.store.browserOnline()) return;
     const b = this.booking();
     if (!b) return;
 
@@ -678,77 +726,137 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
     const toPickup = b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP';
     if (!toPickup && !toDest) return;
 
+    const expectedLeg = toDest ? 'LEG_TO_DESTINATION' : 'LEG_TO_PICKUP';
+    const r = this.activeRoute();
+    if (r?.legType !== expectedLeg) return;
+
     const target = toDest ? b.drop : b.pickup;
-    const poly = this.activeRoute()?.isAvailable && (this.activeRoute()?.polyline?.length ?? 0) >= 2
-      ? this.activeRoute()!.polyline
-      : null;
+    const poly = r.isAvailable && r.polyline.length >= 2 ? r.polyline : null;
 
-    let curLat = this.liveLat() ?? (poly ? poly[0][0] : (toDest ? b.pickup.latitude : b.pickup.latitude - 0.0008));
-    let curLon = this.liveLon() ?? (poly ? poly[0][1] : (toDest ? b.pickup.longitude : b.pickup.longitude - 0.0008));
-
-    // Snap target waypoint smoothly along A* polyline vertices toward destination
-    let wpLat = target.latitude;
-    let wpLon = target.longitude;
+    const waypoints: Array<[number, number]> = [];
     if (poly) {
-      let bestIdx = 0;
-      let bestDist = Number.MAX_VALUE;
-      for (let i = 0; i < poly.length; i++) {
-        const d = this.haversineMeters(curLat, curLon, poly[i][0], poly[i][1]);
-        if (d < bestDist) {
-          bestDist = d;
-          bestIdx = i;
+      for (const pt of poly) {
+        if (waypoints.length === 0 || this.haversineMeters(waypoints[waypoints.length - 1][0], waypoints[waypoints.length - 1][1], pt[0], pt[1]) > 0.3) {
+          waypoints.push([pt[0], pt[1]]);
         }
       }
-      const nextIdx = bestDist < 12 && bestIdx + 1 < poly.length ? bestIdx + 1 : Math.min(bestIdx + 1, poly.length - 1);
-      wpLat = poly[nextIdx][0];
-      wpLon = poly[nextIdx][1];
-      if (bestIdx === poly.length - 1 && bestDist < 8) {
-        wpLat = target.latitude;
-        wpLon = target.longitude;
+    }
+    if (waypoints.length === 0) {
+      const fallbackLat = toDest ? b.pickup.latitude : (this.liveLat() ?? b.pickup.latitude - 0.0008);
+      const fallbackLon = toDest ? b.pickup.longitude : (this.liveLon() ?? b.pickup.longitude - 0.0008);
+      waypoints.push([fallbackLat, fallbackLon]);
+    }
+    if (this.haversineMeters(waypoints[waypoints.length - 1][0], waypoints[waypoints.length - 1][1], target.latitude, target.longitude) > 0.3) {
+      waypoints.push([target.latitude, target.longitude]);
+    }
+
+    const routeKey = `${b.bookingId}:${expectedLeg}:${r.routeId ?? ''}:${waypoints.length}`;
+    if (this.simRouteKey !== routeKey || this.simLat == null || this.simLon == null) {
+      this.simRouteKey = routeKey;
+      this.simLat = waypoints[0][0];
+      this.simLon = waypoints[0][1];
+      this.simTargetIdx = waypoints.length > 1 ? 1 : 0;
+      this.simArrivedCounter = 0;
+    }
+
+    const startLat = this.simLat;
+    const startLon = this.simLon;
+    let curLat = startLat;
+    let curLon = startLon;
+    let budget = 18.0;
+
+    while (budget > 0 && this.simTargetIdx < waypoints.length) {
+      const wp = waypoints[this.simTargetIdx];
+      const segDist = this.haversineMeters(curLat, curLon, wp[0], wp[1]);
+      if (segDist <= 0.5) {
+        curLat = wp[0];
+        curLon = wp[1];
+        this.simTargetIdx++;
+        continue;
+      }
+      if (segDist <= budget) {
+        curLat = wp[0];
+        curLon = wp[1];
+        budget -= segDist;
+        this.simTargetIdx++;
+      } else {
+        const ratio = budget / segDist;
+        curLat += (wp[0] - curLat) * ratio;
+        curLon += (wp[1] - curLon) * ratio;
+        budget = 0;
       }
     }
 
-    const rem = this.haversineMeters(curLat, curLon, wpLat, wpLon);
-    const stepMeters = 10.0;
-    let nextLat = wpLat;
-    let nextLon = wpLon;
-    let speed = 3.5;
-
-    if (rem > stepMeters) {
-      const ratio = stepMeters / rem;
-      nextLat = curLat + (wpLat - curLat) * ratio;
-      nextLon = curLon + (wpLon - curLon) * ratio;
-    } else if (this.haversineMeters(curLat, curLon, target.latitude, target.longitude) <= 8) {
+    const distToTarget = this.haversineMeters(curLat, curLon, target.latitude, target.longitude);
+    let speed = 4.0;
+    if (this.simTargetIdx >= waypoints.length || distToTarget <= 3.0) {
+      curLat = target.latitude;
+      curLon = target.longitude;
       speed = 0.0;
     }
 
-    const dLat = nextLat - curLat;
-    const dLon = (nextLon - curLon) * Math.cos((curLat * Math.PI) / 180);
+    const dLat = curLat - startLat;
+    const dLon = (curLon - startLon) * Math.cos((startLat * Math.PI) / 180);
     const heading = dLat === 0 && dLon === 0
       ? (this.liveHeadingDeg() ?? 0)
       : ((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360;
 
+    this.simLat = curLat;
+    this.simLon = curLon;
+
     const nowIso = new Date().toISOString();
     this.gpsWatchStatus.set('ACTIVE');
-    this.liveLat.set(nextLat);
-    this.liveLon.set(nextLon);
+    this.liveLat.set(curLat);
+    this.liveLon.set(curLon);
     this.liveAccuracy.set(4);
     this.liveSpeedMps.set(speed);
     this.liveHeadingDeg.set(Math.round(heading));
     this.lastGpsTimestampIso.set(nowIso);
-    this.pingLat = nextLat;
-    this.pingLon = nextLon;
+    this.pingLat = curLat;
+    this.pingLon = curLon;
+
+    if (speed === 0.0) {
+      const sendNow = this.simArrivedCounter % 3 === 0;
+      this.simArrivedCounter++;
+      if (!sendNow) return;
+    } else {
+      this.simArrivedCounter = 0;
+    }
 
     await this.offlineQueue.sendOrBufferGps({
       pointId: crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
       bookingId: this.bookingId,
-      latitude: nextLat,
-      longitude: nextLon,
+      latitude: curLat,
+      longitude: curLon,
       accuracyMeters: 4,
       speedMps: speed,
       headingDeg: Math.round(heading),
       clientTimestampUtc: nowIso
     });
+  }
+
+  simProgressText(): string | null {
+    if (!this.simulationActive()) return null;
+    const b = this.booking();
+    const lat = this.liveLat();
+    const lon = this.liveLon();
+    if (!b || lat == null || lon == null) return null;
+
+    if (b.status === 'ACCEPTED' || b.status === 'EN_ROUTE_TO_PICKUP') {
+      const d = this.haversineMeters(lat, lon, b.pickup.latitude, b.pickup.longitude);
+      return d <= 20
+        ? `Simulated MHE inside 20m Pickup Geofence (${d.toFixed(1)} m) — click Arrived at Pickup (Trigger OTP)`
+        : `Simulating MHE along A* road route to Pickup · ${Math.round(d)} m remaining`;
+    }
+
+    if (b.status === 'PICKUP_VERIFIED' || b.status === 'EN_ROUTE_TO_DESTINATION') {
+      const d = this.haversineMeters(lat, lon, b.drop.latitude, b.drop.longitude);
+      return d <= 20
+        ? `Simulated MHE inside 20m Drop Geofence (${d.toFixed(1)} m) — click Complete Delivery`
+        : `Simulating MHE along A* road route to Drop Location · ${Math.round(d)} m remaining`;
+    }
+
+    return null;
   }
 
   recalculateActiveRoute(): void {
@@ -958,6 +1066,10 @@ export class ActiveTripComponent implements OnInit, OnDestroy {
               ? `Pickup verified! Destination route (${Math.round(res.destinationRoute.totalDistanceMeters)} m) active.`
               : `Pickup verified! Destination route state: ${res.routeState}.`
           );
+          if (this.simulationActive()) {
+            if (this.simKickTimer) clearTimeout(this.simKickTimer);
+            this.simKickTimer = setTimeout(() => void this.stepSimulatedRouteGps(), 200);
+          }
           this.loadTrip();
         },
         error: (err) => {
